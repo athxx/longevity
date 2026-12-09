@@ -1,0 +1,124 @@
+"""Build the local DuckDB database from immutable raw snapshots.
+
+Tables:
+* ``drugage_raw``        - the CSV verbatim (all VARCHAR) + record_id
+* ``drugage``            - cleaned, typed records (see clean.py)
+* ``pubmed_articles``    - bibliographic metadata for cited PubMed IDs (if fetched)
+* ``dataset_snapshots``  - one row per source snapshot used, with its full manifest JSON
+* ``validation_results`` - every check from validate.py
+* ``build_info``         - when/how this database was built
+
+The database is written to a temp file and atomically moved into place.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+
+from longevity_lab import __version__, config
+from longevity_lab.clean import clean_drugage, load_raw_csv
+from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot, utc_now
+from longevity_lab.sources import drugage, pubmed
+from longevity_lab.validate import CheckResult, has_errors, validate_clean, validate_raw
+
+
+class ValidationFailed(RuntimeError):
+    def __init__(self, results: list[CheckResult]):
+        self.results = results
+        super().__init__("Validation errors found; database not built (use --force to override)")
+
+
+@dataclass
+class BuildResult:
+    db_path: Path
+    drugage_snapshot: str
+    pubmed_snapshot: str | None
+    n_records: int
+    results: list[CheckResult]
+
+
+def _pubmed_checks(clean: pd.DataFrame, articles: pd.DataFrame | None) -> list[CheckResult]:
+    cited = set(clean["pubmed_id"].dropna().astype(int))
+    if articles is None:
+        return [CheckResult("pubmed.metadata", "info", True,
+                            f"{len(cited)} cited PubMed IDs; metadata not fetched "
+                            "(run `longevity-lab fetch-pubmed`)")]
+    found = set(articles.loc[articles["found"], "pubmed_id"].astype(int))
+    missing = cited - found
+    mask = clean["pubmed_id"].isin(list(missing))
+    return [CheckResult(
+        "pubmed.metadata", "warning", not missing,
+        f"Metadata available for {len(cited) - len(missing)}/{len(cited)} cited PubMed IDs"
+        + (f"; {len(missing)} IDs not found in PubMed snapshot" if missing else ""),
+        int(mask.sum()), [int(i) for i in clean.loc[mask, "record_id"].head(20)])]
+
+
+def build(
+    drugage_snapshot: str | None = None,
+    db_path: Path | None = None,
+    force: bool = False,
+) -> BuildResult:
+    db_path = db_path or config.db_path()
+    snap_dir = resolve_snapshot(config.raw_dir(drugage.SOURCE), drugage_snapshot)
+    manifest = read_manifest(snap_dir)
+
+    raw = load_raw_csv(snap_dir / drugage.CSV_NAME)
+    results = validate_raw(raw, manifest, snap_dir)
+    if has_errors(results) and not force:
+        raise ValidationFailed(results)
+
+    clean = clean_drugage(raw, snap_dir.name)
+    results += validate_clean(raw, clean)
+
+    pm_snaps = list_snapshots(config.raw_dir(pubmed.SOURCE))
+    pm_dir = pm_snaps[-1] if pm_snaps else None
+    articles = pd.DataFrame(pubmed.load_snapshot(pm_dir)) if pm_dir else None
+    if articles is not None and not articles.empty:
+        articles = articles.drop_duplicates("pubmed_id")
+    results += _pubmed_checks(clean, articles)
+
+    if has_errors(results) and not force:
+        raise ValidationFailed(results)
+
+    raw_out = raw.copy()
+    raw_out.insert(0, "record_id", range(1, len(raw) + 1))
+    snapshots = [{"source": drugage.SOURCE, "snapshot_id": snap_dir.name,
+                  "manifest_json": json.dumps(manifest, ensure_ascii=False)}]
+    if pm_dir:
+        snapshots.append({"source": pubmed.SOURCE, "snapshot_id": pm_dir.name,
+                          "manifest_json": json.dumps(read_manifest(pm_dir), ensure_ascii=False)})
+    vres = pd.DataFrame([{**r.to_dict(), "example_record_ids": json.dumps(r.example_record_ids)}
+                         for r in results])
+    info = pd.DataFrame([{"built_at_utc": utc_now().isoformat(),
+                          "tool_version": __version__, "duckdb_version": duckdb.__version__,
+                          "forced": force}])
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = db_path.with_suffix(".tmp.duckdb")
+    tmp.unlink(missing_ok=True)
+    con = duckdb.connect(str(tmp))
+    try:
+        for name, df in [("drugage_raw", raw_out), ("drugage", clean),
+                         ("dataset_snapshots", pd.DataFrame(snapshots)),
+                         ("validation_results", vres), ("build_info", info)]:
+            con.register("_df", df)
+            con.execute(f"CREATE TABLE {name} AS SELECT * FROM _df")
+            con.unregister("_df")
+        if articles is not None and not articles.empty:
+            con.register("_df", articles)
+            con.execute("CREATE TABLE pubmed_articles AS SELECT * FROM _df")
+        else:
+            con.execute("""CREATE TABLE pubmed_articles (pubmed_id BIGINT, found BOOLEAN,
+                error VARCHAR, title VARCHAR, journal VARCHAR, pub_date VARCHAR,
+                pub_year BIGINT, authors VARCHAR, first_author VARCHAR, doi VARCHAR)""")
+    finally:
+        con.close()
+    os.replace(tmp, db_path)
+    return BuildResult(db_path, snap_dir.name, pm_dir.name if pm_dir else None, len(clean),
+                       results)

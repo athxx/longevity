@@ -1,0 +1,162 @@
+"""Altair chart builders for the workbench.
+
+Palette: the validated 3-slot categorical set from the dataviz reference palette
+(blue / orange / aqua), checked all-pairs for colour-vision deficiency in light and dark mode.
+Light-mode orange/aqua are < 3:1 against white, so every chart ships with a table view and the
+dot plot adds shape as a secondary encoding.
+"""
+
+from __future__ import annotations
+
+import altair as alt
+import pandas as pd
+
+SIG_ORDER = ["significant", "not_significant", "not_reported"]
+SIG_LABEL = {"significant": "显著 (S)", "not_significant": "不显著 (NS)",
+             "not_reported": "未报告 (NA)"}
+PALETTE = {
+    "light": {"surface": "#ffffff", "series": ["#257de0", "#f47230", "#00b894"],
+              "rule": "#666666"},
+    "dark": {"surface": "#191919", "series": ["#338ced", "#e76624", "#00a888"],
+             "rule": "#9c9c9c"},
+}
+
+
+_CAT_AXIS = alt.Axis(labelLimit=240, labelOverlap=False)
+
+
+def _p(mode: str) -> dict:
+    return PALETTE["dark" if mode == "dark" else "light"]
+
+
+def _sig_color(mode: str) -> alt.Color:
+    return alt.Color(
+        "significance_label:N", title="平均寿命变化显著性",
+        scale=alt.Scale(domain=[SIG_LABEL[s] for s in SIG_ORDER], range=_p(mode)["series"]),
+        legend=alt.Legend(orient="top", symbolSize=110),
+    )
+
+
+def with_sig_label(df: pd.DataFrame, col: str = "avg_lifespan_significance") -> pd.DataFrame:
+    out = df.copy()
+    out["significance_label"] = out[col].map(SIG_LABEL)
+    return out
+
+
+def species_bar(df: pd.DataFrame, mode: str = "light", top: int = 15) -> alt.Chart:
+    """Records per species (magnitude, single series -> one colour, no legend)."""
+    d = df.head(top)
+    return (
+        alt.Chart(d)
+        .mark_bar(color=_p(mode)["series"][0], cornerRadiusEnd=4, size=14)
+        .encode(
+            x=alt.X("n_records:Q", title="条目数"),
+            y=alt.Y("species:N", sort="-x", title=None, axis=_CAT_AXIS),
+            tooltip=[alt.Tooltip("species:N", title="物种"),
+                     alt.Tooltip("n_records:Q", title="条目数"),
+                     alt.Tooltip("n_compounds:Q", title="化合物数"),
+                     alt.Tooltip("n_publications:Q", title="文献数")],
+        )
+        .properties(height=max(120, 24 * len(d)))
+    )
+
+
+def effect_histogram(
+    records: pd.DataFrame, mode: str = "light", step: float = 5.0
+) -> alt.Chart:
+    """Distribution of reported average-lifespan change, stacked by reported significance.
+
+    Bins are computed in pandas (left-closed, width ``step`` %), so the plotted counts are exactly
+    the counts in the table view.
+    """
+    p = _p(mode)
+    d = histogram_table(records, step)
+    bars = (
+        alt.Chart(d)
+        .mark_bar(stroke=p["surface"], strokeWidth=1)
+        .encode(
+            x=alt.X("bin_start:Q", title=f"平均寿命变化 (%)，{step:g}% 分箱",
+                    scale=alt.Scale(nice=False)),
+            x2="bin_end:Q",
+            y=alt.Y("y0:Q", title="条目数"),
+            y2="y1:Q",
+            color=_sig_color(mode),
+            tooltip=[alt.Tooltip("bin_label:N", title="区间 (%)"),
+                     alt.Tooltip("significance_label:N", title="显著性"),
+                     alt.Tooltip("n:Q", title="条目数")],
+        )
+    )
+    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(
+        color=p["rule"], strokeDash=[4, 3]).encode(x="x:Q")
+    return (bars + zero).properties(height=280)
+
+
+def histogram_table(records: pd.DataFrame, step: float = 5.0) -> pd.DataFrame:
+    d = with_sig_label(records.dropna(subset=["avg_lifespan_change_pct"]))
+    if d.empty:
+        return pd.DataFrame(columns=["bin_start", "bin_end", "bin_label", "significance_label",
+                                     "sig_order", "n"])
+    v = d["avg_lifespan_change_pct"].astype(float)
+    d = d.assign(bin_start=(v // step) * step)
+    out = (d.groupby(["bin_start", "significance_label"], observed=True)
+           .size().rename("n").reset_index())
+    out["bin_end"] = out["bin_start"] + step
+    pairs = zip(out.bin_start, out.bin_end, strict=True)
+    out["bin_label"] = [f"[{a:g}, {b:g})" for a, b in pairs]
+    order = {SIG_LABEL[s]: i for i, s in enumerate(SIG_ORDER)}
+    out["sig_order"] = out["significance_label"].map(order)
+    out = out.sort_values(["bin_start", "sig_order"]).reset_index(drop=True)
+    out["y1"] = out.groupby("bin_start")["n"].cumsum()
+    out["y0"] = out["y1"] - out["n"]
+    return out
+
+
+def top_compounds_bar(df: pd.DataFrame, mode: str = "light") -> alt.Chart:
+    return (
+        alt.Chart(df)
+        .mark_bar(color=_p(mode)["series"][0], cornerRadiusEnd=4, size=14)
+        .encode(
+            x=alt.X("n_publications:Q", title="独立文献数 (PubMed ID)"),
+            y=alt.Y("compound_name:N", sort="-x", title=None, axis=_CAT_AXIS),
+            tooltip=[alt.Tooltip("compound_name:N", title="化合物"),
+                     alt.Tooltip("n_publications:Q", title="文献数"),
+                     alt.Tooltip("n_records:Q", title="条目数"),
+                     alt.Tooltip("n_species:Q", title="物种数")],
+        )
+        .properties(height=max(120, 24 * len(df)))
+    )
+
+
+def compound_dotplot(records: pd.DataFrame, mode: str = "light") -> alt.Chart:
+    """One dot per DrugAge record: reported avg lifespan change by species."""
+    d = with_sig_label(records.dropna(subset=["avg_lifespan_change_pct"]))
+    p = _p(mode)
+    dots = (
+        alt.Chart(d)
+        .mark_point(filled=True, size=90, opacity=0.9, stroke=p["surface"], strokeWidth=2)
+        .encode(
+            x=alt.X("avg_lifespan_change_pct:Q", title="平均寿命变化 (%)",
+                    scale=alt.Scale(zero=True, nice=True, padding=12),
+                    axis=alt.Axis(tickCount=8)),
+            y=alt.Y("species:N", title=None, axis=_CAT_AXIS),
+            yOffset=alt.YOffset("jitter:Q"),
+            color=_sig_color(mode),
+            shape=alt.Shape("significance_label:N", title="平均寿命变化显著性",
+                            scale=alt.Scale(domain=[SIG_LABEL[s] for s in SIG_ORDER],
+                                            range=["circle", "square", "triangle-up"])),
+            tooltip=[alt.Tooltip("record_id:Q", title="记录号"),
+                     alt.Tooltip("compound_name:N", title="化合物"),
+                     alt.Tooltip("species:N", title="物种"),
+                     alt.Tooltip("strain:N", title="品系"),
+                     alt.Tooltip("gender:N", title="性别"),
+                     alt.Tooltip("dosage:N", title="剂量"),
+                     alt.Tooltip("avg_lifespan_change_pct:Q", title="平均寿命变化 %"),
+                     alt.Tooltip("significance_label:N", title="显著性"),
+                     alt.Tooltip("pubmed_id:Q", title="PubMed ID", format="d")],
+        )
+        .transform_calculate(jitter="random()")
+    )
+    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(
+        color=p["rule"], strokeDash=[4, 3]).encode(x="x:Q")
+    n_species = max(1, d["species"].nunique())
+    return (zero + dots).properties(height=max(140, 60 * n_species))

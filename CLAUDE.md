@@ -1,0 +1,40 @@
+# CLAUDE.md — Longevity Lab 开发约定
+
+## 项目
+本地 AI 生物科研平台，研究衰老、寿命延长、相关化合物与机制。用户是软件工程师、没有系统生物学背景：**用中文解释涉及的生物学知识**。
+
+## 科研诚信（硬性规则）
+- 不编造实验数据、文献、引用或结论。引用文本必须来自官方页面或 PubMed 原始记录，并注明来源 URL。
+- 明确区分四类陈述：**已验证事实**（原始数据/原文直接给出）、**统计关联**、**计算预测**、**科学假设**。UI 和文档里要标注清楚。
+- 所有结果必须能追溯到 `record_id`（原始 CSV 行号）→ 快照 `manifest.json` → 源 URL / PubMed ID。
+- 不给出人体用药、自我实验或湿实验操作建议。动物结果不外推为人类效果。
+- 测试夹具只能使用**明显合成**的数据：化合物名加 `TEST_` 前缀，PubMed ID 用 90000000+。
+
+## 命令
+```bash
+uv sync
+uv run longevity-lab fetch-drugage | fetch-pubmed | validate | build [--force] | status [-v]
+uv run pytest                 # 全部测试；-m realdata 仅跑真实数据测试
+uv run ruff check src app tests
+uv run streamlit run app/streamlit_app.py
+```
+
+## 结构
+- `src/longevity_lab/sources/` — 每个外部数据源一个模块：URL、许可、引用、下载、版本解析
+- `provenance.py` — 快照 ID、SHA-256、manifest 读写
+- `clean.py` — 原始表 → 清洗表（不删行、不推断）
+- `validate.py` — `CheckResult` 规则：error 阻止构建，warning/info 展示给用户
+- `build.py` — 构建 DuckDB（临时文件 + 原子替换）
+- `queries.py` — 参数化只读查询（应用和 notebook 共用）
+- `charts.py` — Altair 图表（调色板已通过色盲安全验证，见文件头）
+- `app/streamlit_app.py` — Web 工作台；`notebooks/` — 探索分析
+
+## 约定
+- 原始快照不可修改；新数据 = 新快照目录。`data/` 不提交到 git。
+- 新增数据源：在 `sources/` 新建模块，必须写 manifest（URL、下载时间、HTTP 头、checksum、版本、许可、引用），并为其添加验证规则和测试。
+- 清洗规则保守：保留原文（如剂量文本），不做单位换算或含义推断；有疑问就标记，而不是修改。
+- 对下载的压缩包只按白名单提取成员（不使用 `extractall`）。
+- 所有 SQL 使用参数绑定。
+- Streamlit 不会热重载 `src/` 中的模块：修改 `src/` 后需重启 streamlit。
+- 隐私：不向外部服务发送用户个人信息（NCBI 邮箱为可选的环境变量）。
+- 每个开发任务都要有可独立运行的测试；提交前运行 `ruff` 和 `pytest`。

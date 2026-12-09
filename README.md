@@ -1,0 +1,65 @@
+# Longevity Lab
+
+本地优先、可复现的衰老与寿命研究工作台。第一阶段接入 **DrugAge**（HAGR 维护的、经人工整理的"模式生物寿命干预化合物"数据库），提供数据下载与溯源、清洗、自动验证、DuckDB 查询和 Streamlit Web 工作台。
+
+> ⚠️ 本项目展示的是**已发表的动物/模式生物实验记录**，不构成医疗、用药或保健建议。
+
+## 快速开始
+
+需要 macOS/Linux 和 [uv](https://docs.astral.sh/uv/)（`brew install uv`）。uv 会自动安装 Python 3.13。
+
+```bash
+uv sync                                   # 安装依赖（含开发依赖）
+uv run longevity-lab fetch-drugage        # 下载 DrugAge → data/raw/drugage/<快照ID>/
+uv run longevity-lab fetch-pubmed         # 获取被引文献的书目信息（NCBI E-utilities）
+uv run longevity-lab build                # 验证 + 清洗 + 构建 data/processed/longevity_lab.duckdb
+uv run streamlit run app/streamlit_app.py # 打开 http://localhost:8501
+```
+
+其他命令：
+
+```bash
+uv run longevity-lab status [-v]          # 查看快照与数据库状态（-v 显示 manifest）
+uv run longevity-lab validate             # 仅验证最新原始快照
+uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
+uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
+uv run pytest -m realdata                  # 仅针对本地真实数据的测试
+uv run jupyter lab notebooks/              # 探索性分析
+```
+
+## 工作台功能
+
+| 标签页 | 内容 |
+|---|---|
+| 化合物与研究结果 | 化合物 × 物种汇总；单个化合物的逐条实验结果点图和明细（含剂量、品系、性别、PubMed 链接） |
+| 统计图表 | 平均寿命变化分布（按显著性分层）、各物种记录数、研究最多的化合物；每张图都有数据表视图 |
+| 文献来源 | 当前筛选涉及的全部论文（标题、期刊、年份、DOI、PubMed 链接） |
+| 数据质量与局限性 | 所有自动验证结果 + 解读注意事项 |
+| 数据来源与引用 | 引用格式、许可证、完整 manifest、构建信息 |
+
+筛选条件（化合物名称、物种、显著性、仅 ITP）在页面顶部，作用于所有标签页。
+
+## 数据与溯源
+
+- 每次下载都写入一个**不可变快照目录** `data/raw/<source>/<UTC时间戳>/`，包含原始文件和 `manifest.json`（URL、下载时间、HTTP 头、SHA-256、版本号、许可证、引用）。
+- 数据库中 `drugage_raw` 原样保存 CSV（全文本），`drugage` 为清洗后的类型化表，两者通过 `record_id`（原始 CSV 行号，从 1 开始）关联。
+- `data/` 不进入 git；任何人都可以用上面的命令重新生成。
+
+**当前已知情况（2026-12-10 下载时）：** DrugAge 官网公告 Build 6（2026-11-15，3,441 条），但官方 `dataset.zip` 内的版本说明为 **Build 5（2024-11-29）**，CSV 共 3,423 行。平台使用实际下载到的数据，并在界面和验证报告中明确提示这一差异。
+
+## 引用与许可
+
+DrugAge 及 HAGR 数据采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 许可，使用条款见 <https://genomics.senescence.info/legal.html>。使用本平台的结果时请引用：
+
+- Barardo, D., et al. (2017) "The DrugAge database of ageing-related drugs." *Aging Cell* 16(3):594-597.
+- de Magalhaes, J. P., et al. (2024) "Human Ageing Genomic Resources: updates on key databases in ageing research." *Nucleic Acids Research* 52(D1):D900-D908.
+
+文献书目信息来自 NCBI PubMed E-utilities。默认不发送任何邮箱；如需更高请求速率，可自行设置 `NCBI_EMAIL` / `NCBI_API_KEY` 环境变量。
+
+## 文档
+
+- [docs/architecture.md](docs/architecture.md) — 架构、数据流、表结构
+- [docs/data_sources.md](docs/data_sources.md) — DrugAge 字段字典与生物学背景（中文讲解）
+- [docs/validation.md](docs/validation.md) — 验证规则与当前数据质量结论
+- [docs/roadmap.md](docs/roadmap.md) — 后续阶段规划
+- [CLAUDE.md](CLAUDE.md) — AI 助手开发约定
