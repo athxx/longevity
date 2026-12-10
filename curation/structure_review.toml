@@ -1,0 +1,702 @@
+# Manual review of DrugAge compound -> chemical structure (phase 4c).
+#
+# Decides which structure structure-based analyses use for compounds the automatic rules in
+# src/longevity_lab/structures.py cannot settle (salts without a PubChem parent, mixtures,
+# extracts, PubChem/ChEMBL structure differences, wrong CIDs).
+#
+# Every evidence item is a FACT that `uv run longevity-lab build` re-checks against the saved
+# raw responses (a mismatch is a build error):
+#   PUBCHEM_CID         cid + field (Title / MolecularFormula / InChIKey / CovalentUnitCount /
+#                       SMILES) + value        -> PubChem property records
+#   PUBCHEM_PARENT      cid + value (CID or "none")        -> PUG-View "Parent Compound"
+#   PUBCHEM_COMPONENTS  cid + value (list of CIDs)         -> PUG-REST cids_type=component
+#   PUBCHEM_NAME        name + value (list of CIDs)        -> PUG-REST name lookup
+#   PUBCHEM_INCHIKEY    inchikey + value (list of CIDs)    -> PUG-REST InChIKey lookup
+#   PUBCHEM_DESCRIPTION cid + quote                        -> PUG-View "Record Description"
+#   CHEMBL              chembl_id + field (pref_name / inchikey / full_molformula) + value
+#   DRUGAGE             compound_name + value              -> the PubChem CID DrugAge supplies
+#   PAPER               paper (PMC<id> / PMID<id>) + quote -> PMC full text / PubMed abstract
+# Download what the evidence needs with `fetch-structures` and `fetch-pmc`.
+#
+# decision: use_cid (analysis structure = analysis_cid) | exclude (no structure for analysis)
+# reviewer: ai_drafted until a person confirms -> user_confirmed
+
+# ------------------------------------------------------------------ wrong or unsuitable CIDs
+
+[[review]]
+id = "S01"
+compound_name = "L-Valine"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "use_cid"
+analysis_cid = 6287
+explanation = "DrugAge 给 L-缬氨酸的 CID 24900695 是一个分子式为 C25H32FN5O3 的完全不同的分子（缬氨酸是 C5H11NO2）。PubChem 按名称 L-valine 查到 CID 6287；ChEMBL 匹配到的 VALINE 结构在 PubChem 中也是 CID 6287。改用 6287。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "L-Valine"
+value = 24900695
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 24900695
+field = "MolecularFormula"
+value = "C25H32FN5O3"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "L-valine"
+value = [6287]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 6287
+field = "Title"
+value = "L-Valine"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL43068"
+field = "inchikey"
+value = "KZSNJWFQEVHDMF-BYPYZUCNSA-N"
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "KZSNJWFQEVHDMF-BYPYZUCNSA-N"
+value = [6287, 6971018, 88733505]
+
+[[review]]
+id = "S02"
+compound_name = "Silymarin"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "exclude"
+explanation = "这条 DrugAge 记录引用的论文研究的是 2,3-脱氢水飞蓟宾 A/B（DHS A/B，水飞蓟素中的次要成分），不是水飞蓟素本身。DrugAge 给的 CID 44147684 是水飞蓟宾的一个异构体（C25H22O10），既不是论文测的化合物，也不能代表水飞蓟素（多种黄酮木脂素的混合物）。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID28039083"
+quote = "Here we analyze the role of 2,3-dehydrosilybin A/B (DHS A/B), a minor component of silymarin"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Silymarin"
+value = 44147684
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 44147684
+field = "MolecularFormula"
+value = "C25H22O10"
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 5213
+quote = "Silymarin is a mixture of flavonolignans isolated from the milk thistle plant Silybum marianum."
+
+[[review]]
+id = "S03"
+compound_name = "Ginseng extract"
+issue = "extract"
+conclusion = "name_is_extract"
+decision = "exclude"
+explanation = "人参提取物是成分复杂的植物提取物，自动名称匹配却得到单一化合物人参皂苷 Ro（CID 11815492）。所引论文用的是红参补剂 / 人参本身。提取物没有单一结构，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 11815492
+field = "Title"
+value = "Ginsenoside Ro"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID24265871"
+quote = "Korean red ginseng tonic extends lifespan"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID571386"
+quote = "one group which was given ginseng from 8 weeks of age"
+
+[[review]]
+id = "S04"
+compound_name = "Curare"
+issue = "extract"
+conclusion = "name_is_extract"
+decision = "exclude"
+explanation = "箭毒（curare）是南美植物毒素提取物的统称，筒箭毒碱是其主要活性成分。DrugAge 给的 CID 是筒箭毒碱氯化物，但所引论文用的是 curare 本身（按百分比浓度给药），没有说明是纯化的筒箭毒碱。成分不确定，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID3833547"
+quote = "when rotifers are treated with very low dosages (0.00025% to 0.0005%) curare"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 16051918
+field = "Title"
+value = "Tubocurarine Chloride Anhydrous"
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 6000
+quote = "Curare is one of the names used to describe plant-derived poisons"
+
+[[review]]
+id = "S05"
+compound_name = "2-(2-hydroxyphenyl)benzothiazole"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "见 drugage_itp_review.toml R16：论文的名称是 benzothiazole（DrugAge 关联到 CID 18874），但同一句的 CAS 号 835-64-3 在 PubChem 中是 benzoxazole（CID 13269）。实际用的是哪一种无法确定，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "2-(2-hydroxyphenyl)benzothiazole"
+value = 18874
+[[review.evidence]]
+source = "PAPER"
+paper = "PMC6413665"
+quote = "HBX or 2-(2-hydroxyphenyl) benzothiazole was obtained from Sigma Aldrich, Inc., St Louis, MO, USA, product # H50802 , CAS # 835-64-3."
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "835-64-3"
+value = [13269]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 13269
+field = "MolecularFormula"
+value = "C13H9NO2"
+
+[[review]]
+id = "S06"
+compound_name = "16-alpha-hydroxyestradiol"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "见 drugage_itp_review.toml R17：DrugAge 的名称是雌三醇（CID 5756）的同义名，论文写的是 16α-hydroxyestriol，在 PubChem 中查不到。论文用的是否就是雌三醇无法确定，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "16-alpha-hydroxyestradiol"
+value = 5756
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5756
+field = "Title"
+value = "Estriol"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "16alpha-hydroxyestriol"
+value = []
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID38753230"
+quote = "16α-hydroxyestriol (OH_Est)"
+
+# ------------------------------------------------------------------ mixtures and polymers
+
+[[review]]
+id = "S07"
+compound_name = "Gramicidin"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "短杆菌肽（gramicidin）是几种抗菌肽的混合物，DrugAge 给的 CID 只是其中一种结构。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Gramicidin"
+value = 16130140
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 16130140
+quote = "Gramicidin is a heterogeneous mixture of six antibiotic peptides"
+
+[[review]]
+id = "S08"
+compound_name = "Lovaza"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "Lovaza 是处方级鱼油（ω-3 脂肪酸乙酯，主要是 EPA 乙酯和 DHA 乙酯）。PubChem 记录本身就由这两个组分构成。混合物，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID24816553"
+quote = "Lovaza (Omacor; 4.40 g/kg diet), a pharmaceutical grade fish oil"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 9831414
+value = [9831415, 9831416]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9831415
+field = "Title"
+value = "Icosapent Ethyl"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9831416
+field = "Title"
+value = "Docosahexaenoic acid ethyl ester"
+
+[[review]]
+id = "S09"
+compound_name = "Omega-6"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "ω-6 脂肪酸是一类脂肪酸，不是单一分子；PubChem 记录由花生四烯酸和亚油酸两个组分构成。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 56842208
+value = [444899, 5280450]
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 56842208
+quote = "They are a family of fatty acid molecules"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID23392608"
+quote = "Supplementing C. elegans culture media with these ω-6 PUFAs increases their resistance to starvation"
+
+[[review]]
+id = "S10"
+compound_name = "Butylated hydroxyanisole"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "丁基羟基茴香醚（BHA）的 PubChem 记录由两种位置异构体组成（2-叔丁基和 3-叔丁基-4-羟基茴香醚）。论文没有说明用的是哪种异构体。混合物，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 24667
+value = [6932, 8456]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 6932
+field = "Title"
+value = "2-tert-Butyl-4-hydroxyanisole"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 8456
+field = "MolecularFormula"
+value = "C11H16O2"
+
+[[review]]
+id = "S11"
+compound_name = "Sevelamer"
+issue = "polymer"
+conclusion = "polymer_no_structure"
+decision = "exclude"
+explanation = "司维拉姆是交联聚合物（用于结合磷酸盐的药物）。PubChem 记录只列出两种单体（环氧氯丙烷和烯丙胺），不是一个小分子结构。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 3085017
+value = [7835, 7853]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 7835
+field = "Title"
+value = "Epichlorohydrin"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 7853
+field = "Title"
+value = "Allylamine"
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 3085017
+quote = "Sevelamer is a phosphate binding drug"
+
+# ------------------------------------------------------------------ salts without a PubChem parent
+
+[[review]]
+id = "S12"
+compound_name = "Beta-aminopropionitrile fumarate"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 1647
+explanation = "β-氨基丙腈富马酸盐：组分是 β-氨基丙腈和富马酸（成盐用的酸）。PubChem 没有登记母体化合物，按组分取 β-氨基丙腈。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 6433176
+value = [1647, 444972]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 1647
+field = "Title"
+value = "3-Aminopropionitrile"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 444972
+field = "Title"
+value = "Fumaric Acid"
+
+[[review]]
+id = "S13"
+compound_name = "Dimethylaminoethyl p-chlorophenoxyacetate"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 4039
+explanation = "DrugAge 的名称就是甲氯芬酯（meclofenoxate）的化学名，但给的 CID 是它与焦谷氨酸形成的盐。按组分取甲氯芬酯。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 44147095
+value = [4039, 7405]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 4039
+field = "Title"
+value = "Meclofenoxate"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 7405
+field = "Title"
+value = "L-Pyroglutamic Acid"
+
+[[review]]
+id = "S14"
+compound_name = "Phenelzine sulfate"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 3675
+explanation = "苯乙肼硫酸盐：组分是苯乙肼和硫酸。按组分取苯乙肼。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 61100
+value = [1118, 3675]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 3675
+field = "Title"
+value = "Phenelzine"
+
+[[review]]
+id = "S15"
+compound_name = "Rizatriptan Benzoate"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 5078
+explanation = "利扎曲普坦苯甲酸盐：组分是利扎曲普坦和苯甲酸。按组分取利扎曲普坦。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_COMPONENTS"
+cid = 77997
+value = [243, 5078]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5078
+field = "Title"
+value = "Rizatriptan"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 243
+field = "Title"
+value = "Benzoic Acid"
+
+# ------------------------------------------------------------------ PubChem vs ChEMBL structure differs
+
+[[review]]
+id = "S16"
+compound_name = "Rifampicin"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 135398735
+explanation = "DrugAge 给的 CID 5381226 分子式相同，但在 PubChem 中没有名称。PubChem 按名称 rifampicin 查到 CID 135398735，ChEMBL 的利福平结构在 PubChem 中也是这个 CID。改用 135398735。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Rifampicin"
+value = 5381226
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5381226
+field = "MolecularFormula"
+value = "C43H58N4O12"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "rifampicin"
+value = [135398735]
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "JQXXHWHPUNPDRT-WLSIYKJHSA-N"
+value = [135398735, 136262914]
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL374478"
+field = "pref_name"
+value = "RIFAMPIN"
+
+[[review]]
+id = "S17"
+compound_name = "Xylose"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 135191
+explanation = "PubChem（D-木糖，环状吡喃糖形式）和 ChEMBL（开链醛式 D-木糖）是同一种糖的两种形式——糖在水溶液中会在环状和开链形式之间互相转化。保留 DrugAge 给的 PubChem 记录。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 135191
+field = "Title"
+value = "D-Xylose"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL1236821"
+field = "inchikey"
+value = "PYMYPHUHKUWMLA-VPENINKCSA-N"
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "PYMYPHUHKUWMLA-VPENINKCSA-N"
+value = [644160]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 644160
+field = "Title"
+value = "aldehydo-D-Xylose"
+
+[[review]]
+id = "S18"
+compound_name = "Rebaudioside A"
+issue = "representation"
+conclusion = "uncertain"
+decision = "use_cid"
+analysis_cid = 6918840
+explanation = "PubChem 中名为 Rebaudioside A 的记录（CID 6918840）与 ChEMBL 的 REBAUDIOSIDE A 分子式相同，但连接方式（InChIKey 第一段）不同，ChEMBL 的结构在 PubChem 中是一个没有正式名称的记录。两个数据库至少有一个画错了糖链连接位置。暂用 PubChem 按名称给出的记录，但结构不确定。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "rebaudioside A"
+value = [6918840]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 6918840
+field = "MolecularFormula"
+value = "C44H70O23"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL430341"
+field = "inchikey"
+value = "GIPHUOWOTCAJSR-NCGAPWICSA-N"
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "GIPHUOWOTCAJSR-NCGAPWICSA-N"
+value = [44564215]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 44564215
+field = "MolecularFormula"
+value = "C44H70O23"
+
+[[review]]
+id = "S19"
+compound_name = "Doxycycline"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 54671203
+explanation = "四环素类分子有多个可以互相转化的'互变异构体'写法（氢原子和双键位置不同）。PubChem 按名称 doxycycline 给出的就是这个记录；ChEMBL 用另一种写法，这种写法在 PubChem 中查不到。分子式相同。保留 PubChem 记录；注意氢键供体数等描述符会随写法变化。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "doxycycline"
+value = [54671203]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 54671203
+field = "MolecularFormula"
+value = "C22H24N2O8"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL1433"
+field = "full_molformula"
+value = "C22H24N2O8"
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "JBIWCJUYHHGXTC-AKNGSSGZSA-N"
+value = []
+
+[[review]]
+id = "S20"
+compound_name = "Doxycycline hydrochloride"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 54671203
+explanation = "盐酸多西环素的 PubChem 母体就是多西环素 CID 54671203；与 ChEMBL 的差别是互变异构体写法，见 S19。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 54685920
+value = 54671203
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "doxycycline"
+value = [54671203]
+
+[[review]]
+id = "S21"
+compound_name = "Minocycline"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 54675783
+explanation = "同 S19：PubChem 按名称 minocycline 给出这个记录；ChEMBL 用另一种互变异构体写法（在 PubChem 中查不到），分子式相同。保留 PubChem 记录。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "minocycline"
+value = [54675783]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 54675783
+field = "MolecularFormula"
+value = "C23H27N3O7"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL1434"
+field = "full_molformula"
+value = "C23H27N3O7"
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "DYKFCLLONBREIL-KVUCHLLUSA-N"
+value = []
+
+[[review]]
+id = "S22"
+compound_name = "Minocycline hydrochloride"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 54675783
+explanation = "盐酸米诺环素的 PubChem 母体就是米诺环素 CID 54675783；见 S21。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 54685925
+value = 54675783
+
+[[review]]
+id = "S23"
+compound_name = "Demeclocycline hydrochloride"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 54680690
+explanation = "盐酸地美环素的 PubChem 母体是地美环素 CID 54680690（PubChem 按名称给出的也是它）；ChEMBL 用另一种互变异构体写法（在 PubChem 中查不到）。见 S19。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 54686764
+value = 54680690
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "demeclocycline"
+value = [54680690]
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "FMTDIUIBLCQGJB-SEYHBJAFSA-N"
+value = []
+
+[[review]]
+id = "S24"
+compound_name = "Tetracycline HCL"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 54675776
+explanation = "盐酸四环素的 PubChem 母体是四环素 CID 54675776（PubChem 按名称给出的也是它）；ChEMBL 用另一种互变异构体写法（在 PubChem 中查不到）。见 S19。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 54704426
+value = 54675776
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "tetracycline"
+value = [54675776]
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "OFVLGDICTFRJMM-WESIUVDSSA-N"
+value = []
+
+[[review]]
+id = "S25"
+compound_name = "Quinidine sulfate"
+issue = "stereo"
+conclusion = "stereo_differs"
+decision = "use_cid"
+analysis_cid = 441074
+explanation = "PubChem 给硫酸奎尼丁的母体 CID 5953 只部分标明了立体构型。奎尼丁和奎宁是同一骨架的不同立体异构体，药理作用不同，所以立体构型很重要。ChEMBL 的奎尼丁结构（立体构型完整）在 PubChem 中是 CID 441074 'Quinidine'。改用 441074。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 5768
+value = 5953
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5953
+field = "InChIKey"
+value = "LOUPRKONTZGTKE-NBGVHYBESA-N"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL1294"
+field = "inchikey"
+value = "LOUPRKONTZGTKE-LHHVKLHASA-N"
+[[review.evidence]]
+source = "PUBCHEM_INCHIKEY"
+inchikey = "LOUPRKONTZGTKE-LHHVKLHASA-N"
+value = [441074]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 441074
+field = "Title"
+value = "Quinidine"
+
+[[review]]
+id = "S26"
+compound_name = "Geranylgeranylacetone"
+issue = "stereo"
+conclusion = "stereo_differs"
+decision = "use_cid"
+analysis_cid = 5282199
+explanation = "DrugAge 给的 CID 是替普瑞酮（teprenone，即香叶基香叶基丙酮的药品名）。PubChem 写明替普瑞酮是 5E 和 5Z 两种几何异构体 3:2 的混合物，而这个记录只画出了其中一种。骨架相同，保留；但双键构型不代表实际用药。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Geranylgeranylacetone"
+value = 5282199
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 5282199
+quote = "it is a mixture of 5E- and 5Z-geoisomers in a 3:2 ratio"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID33788371"
+quote = "Four other interventions were tested in males and females: nicotinamide riboside, candesartan cilexetil, geranylgeranylacetone, and MIF098."

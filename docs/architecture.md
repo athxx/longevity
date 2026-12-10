@@ -48,6 +48,14 @@ phenome.jax.org/projects/ITP1 ──fetch-itp──► itp 快照（独立于 Dr
         build: crosscheck.compare(DrugAge 清洗表, itp_*, 人工复核) ─► drugage_itp_crosscheck
 ```
 
+### 第四阶段 c：分析用结构
+
+```
+pubchem 快照 ──fetch-structures──► pubchem_structure 快照（母体 / 组分 / 名称与 InChIKey 查询 / 记录描述）
+        build: structures.load（规则 1–7 + curation/structure_review.toml，事实逐条比对原始响应）
+               ─► compound_structures / structure_reviews / structure_review_evidence
+```
+
 ### 第四阶段 b：人工复核层
 
 ```
@@ -94,6 +102,8 @@ API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解
 | `drugage_itp_crosscheck` | DrugAge 每条 ITP 记录：匹配状态与说明（matched / matched_by_review / …）、对应的 ITP 批次和组、8 种口径的重算值、最接近的口径、核对结果（consistent / recorded_as_zero / differs）、显著性对比、人工复核编号（见 `crosscheck.py`） |
 | `curation_reviews` / `curation_review_records` | 人工复核结论（问题、结论类型、中文说明、对应的组、结构标记、复核人）；复核 ↔ DrugAge 记录号 |
 | `curation_evidence` | 每条证据：来源（PMC / PMID / MPD_ITP1 / url）、位置、引文、`quote_check`（verified / not_found / source_not_fetched / not_applicable）、`same_paper` |
+| `compound_structures` | 每个 DrugAge 化合物：原 PubChem 记录、`structure_status`、依据（规则或复核编号）、分析用结构（CID、名称、分子式、InChIKey、SMILES）、与 ChEMBL 结构的比较 |
+| `structure_reviews` / `structure_review_evidence` | 结构复核结论；每个事实的期望值、保存的记录中的值、核对结果 |
 | `curation_aliases` | ITP 文件组别代号 → MPD 对照表代号或化合物名称（人工复核） |
 
 ## 扩展点

@@ -13,8 +13,8 @@
 ## 命令
 ```bash
 uv sync
-uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc
-uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck | review
+uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc | fetch-structures
+uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck | review | structures
 uv run pytest                 # 全部测试；-m realdata 仅跑真实数据测试
 uv run ruff check src app tests
 uv run streamlit run app/streamlit_app.py
@@ -28,6 +28,7 @@ uv run streamlit run app/streamlit_app.py
 - `sources/itp.py` + `lifespan.py` — ITP 个体寿命（MPD）：白名单下载 xlsx、解析处理对照表；build 时加载为 `itp_*` 表
 - `crosscheck.py` — DrugAge ITP 记录 → ITP 原始数据（按 PubMed→批次→剂量+月龄确定性匹配，8 种文献口径重算）
 - `curation.py` + `curation/drugage_itp_review.toml` — 人工复核层：对照原文的结论、组别代号别名；build 时逐字核对引文（`sources/pmc.py` 用 E-utilities 下载 PMC 全文 / PubMed 摘要），`resolve_to` 让交叉核对得到 `matched_by_review`
+- `structures.py` + `curation/structure_review.toml` + `sources/pubchem_structure.py` — 每个化合物的分析用结构（规则：无机 / 含金属排除，盐用 PubChem 母体，其余复核）；复核证据是结构化事实，build 时与原始响应比对
 - `survival.py` — Kaplan-Meier / log-rank（无 I/O，已与 lifelines、statsmodels 交叉验证）；`reproduce.py` — 论文发表值（原文照录）vs 重算值
 - `clean.py` — 原始表 → 清洗表（不删行、不推断）
 - `validate.py` — `CheckResult` 规则：error 阻止构建，warning/info 展示给用户
@@ -45,6 +46,7 @@ uv run streamlit run app/streamlit_app.py
 - 化合物 → PubChem：优先用 DrugAge 提供的 CID，没有时才做名称匹配。
 - 所有 SQL 使用参数绑定。
 - 名称 → 结构的匹配是**自动匹配**：多个候选时绝不自动选择；盐/混合物（CovalentUnitCount > 1）要标记。
+- 结构分析（描述符、指纹、相似度）只用 `compound_structures` 中 `structure_status` ∈ single_component / salt_parent / reviewed 的结构；含金属的盐不能用 PubChem 母体（那是去掉金属的另一种物质）。
 - ChEMBL 只导入人工整理的 mechanism，不导入 bioactivity（IC50 等）；“无机制”表示未整理，不表示无靶点。
 - 许可证和引用必须从官方页面/PubMed 核实后再写入代码（例如 Reactome 数据是 CC0，插图才是 CC BY 4.0）。
 - Streamlit 不会热重载 `src/` 中的模块：修改 `src/` 后需重启 streamlit。

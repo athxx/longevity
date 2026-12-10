@@ -120,6 +120,41 @@ DrugAge 告诉我们"给动物用了 X，寿命变了多少"，但不告诉我�
 - 只覆盖人类通路；非人类靶点（如细菌蛋白）没有对应通路。
 - **"蛋白在通路中" ≠ "化合物改变了整条通路"**。
 
+### 分析用结构（`compound_structures`，第四阶段 c）
+PubChem 记录不一定就是结构分析应该用的分子。每个 DrugAge 化合物按下面的**固定规则**确定 `structure_status` 和"分析用结构"（实现见 `structures.py`）：
+
+| 顺序 | 条件 | 状态 | 分析用结构 |
+|---|---|---|---|
+| 1 | `curation/structure_review.toml` 中有复核 | `reviewed` / `excluded_by_review` | 复核指定的 CID / 无 |
+| 2 | 没有唯一的 PubChem 记录 | `no_structure` | 无 |
+| 3 | 分子式不含碳 | `excluded_inorganic` | 无 |
+| 4 | 含锂、钠、钾、铷、铯以外的金属 | `excluded_metal` | 无 |
+| 5 | 只有一个共价单元 | `single_component` | 原记录 |
+| 6 | 盐 / 水合物，PubChem 登记的母体化合物是单个有机分子 | `salt_parent` | PubChem 母体 |
+| 7 | 其他 | `needs_review` | 待复核 |
+
+- **母体化合物来源**：PubChem 记录页的 "Parent Compound" 一节（PUG-View `heading=Parent Compound`），组分用 PUG-REST `cids_type=component`；`uv run longevity-lab fetch-structures` 下载并保存为快照 `data/raw/pubchem_structure/<id>/`（manifest 记录它来自哪个 PubChem 快照）。
+- **为什么含金属的不用母体**：PubChem 给金属盐 / 配合物的"母体"是去掉金属的有机部分。例如醋酸铅 → 醋酸、葡萄糖酸铜 → 葡萄糖酸、EUK-8 → 去掉锰的配体、叶绿素 → 去掉镁的脱镁叶绿素。这些都是**不同的物质**，而且金属本身常常是活性所在。
+- **与 ChEMBL 比较**（`chembl_check`）：same（InChIKey 相同）、same_record（ChEMBL 存的是同一个盐记录）、same_connectivity（InChIKey 第一段相同：骨架一样，立体构型 / 电荷 / 质子化不同）、differs（骨架不同）。所有 differs 都必须有复核。
+- **复核证据是结构化事实**，构建时逐条与保存的原始响应比对：PubChem 性质、母体、组分、名称查询、InChIKey 查询、记录描述原文；ChEMBL 分子的名称 / InChIKey / 分子式；DrugAge 给的 CID；论文原文（PMC 全文 / PubMed 摘要）。对不上就是构建错误。
+
+**结果**（2026-12-10）：1,054 个化合物中 **761 个有分析用结构**：单一分子 646、盐 → 母体 99、复核后指定 16；排除 64（无机物 33、含金属 21、复核排除 10）；229 个名称在 PubChem 中查不到（多为植物提取物）。复核 26 条，90 个事实全部核对一致。
+
+复核发现的问题：
+
+| 问题 | 例子 |
+|---|---|
+| **DrugAge 的 CID 是另一种分子** | L-缬氨酸：CID 24900695 的分子式是 C25H32FN5O3（缬氨酸是 C5H11NO2），改用 CID 6287 |
+| **记录名称与论文研究的物质不同** | "Silymarin"（水飞蓟素）：所引论文研究的是 2,3-脱氢水飞蓟宾 A/B，DrugAge 的 CID 是水飞蓟宾的一个异构体——都不对，排除 |
+| **提取物被自动匹配成单一化合物** | "Ginseng extract" → 人参皂苷 Ro；"Curare" → 筒箭毒碱氯化物。排除 |
+| 混合物 / 聚合物 | 短杆菌肽、Lovaza（鱼油乙酯）、ω-6 脂肪酸、BHA（两种异构体）、司维拉姆（聚合物）。排除 |
+| 盐没有登记母体 | β-氨基丙腈富马酸盐、甲氯芬酯焦谷氨酸盐、苯乙肼硫酸盐、利扎曲普坦苯甲酸盐：按组分取有效成分 |
+| 立体构型 | 硫酸奎尼丁的 PubChem 母体只部分标明立体构型（奎尼丁与奎宁是立体异构体），改用 ChEMBL 结构对应的 CID 441074 |
+| 互变异构体 | 四环素类（多西环素、米诺环素、地美环素、四环素）：PubChem 和 ChEMBL 写法不同，保留 PubChem 按名称给出的记录；**氢键供体数等描述符会随写法变化** |
+| 两个数据库对同名分子画法不同 | 甜菊糖苷 A（Rebaudioside A）：分子式相同、连接方式不同，至少一方有误，暂用 PubChem，标为不确定 |
+
+另有 16 个 same_connectivity（如 DL-丙氨酸 vs L-丙氨酸、"An inositol" vs 肌醇）只标记、不修改：DrugAge 给的 CID 没有指明立体构型，论文用的具体是哪种异构体，需要看原文。
+
 ### 一个例子：雷帕霉素
 | 层级 | 内容 | 来源 |
 |---|---|---|

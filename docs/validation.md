@@ -32,6 +32,10 @@
 | ITP | Miller 2011 表 2 复现结果 | info |
 | 交叉核对 | DrugAge 的 ITP 记录与原始数据重算值的比较；存在"所有口径都不一致"或"找不到对应组"的记录时为 FAIL（不阻止构建） | warning |
 | 交叉核对 | 未匹配、数值 / 显著性 / 名称不一致的记录都有人工复核；没有复核与自动匹配冲突（`crosscheck.review_queue`） | warning |
+| 结构 | 结构复核文件：取值合法、编号唯一、化合物存在、`use_cid` 的 CID 有保存的性质且是单个共价单元（`structures.review_schema`） | error |
+| 结构 | 复核中的每个事实与保存的 PubChem / ChEMBL / DrugAge / 论文原文一致（`structures.evidence`） | error |
+| 结构 | 没有 `needs_review`，所有与 ChEMBL 骨架不同的都有复核（`structures.review_queue`） | warning |
+| 结构 | 各状态的化合物数（`structures.summary`） | info |
 | 人工复核 | 复核文件结构：结论 / 类别 / 复核人在允许的取值内、编号唯一、记录号存在、`resolve_to` 的组和别名代号在 ITP 文件中存在（`curation.schema`） | error |
 | 人工复核 | 每条引文都能在所引原文（PMC 全文 / PubMed 摘要 / MPD 项目页）中逐字找到（`curation.quotes`） | error |
 | 人工复核 | 原文没有下载，引文无法核对（`curation.quotes_unchecked`）；证据来自 DrugAge 记录所引论文以外的文章（`curation.same_paper`） | warning |

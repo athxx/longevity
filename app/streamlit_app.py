@@ -118,9 +118,10 @@ REC_COLS = {
 # Compounds in the current filter, most-studied first (used by several tabs).
 names = records["compound_name"].value_counts().index.tolist()
 
-tab_search, tab_mech, tab_itp, tab_stats, tab_refs, tab_quality, tab_source = st.tabs(
-    ["化合物与研究结果", "作用机制（靶点 · 通路）", "ITP 小鼠生存分析", "统计图表", "文献来源",
-     "数据质量与局限性", "数据来源与引用"])
+(tab_search, tab_mech, tab_struct, tab_itp, tab_stats, tab_refs, tab_quality,
+ tab_source) = st.tabs(
+    ["化合物与研究结果", "作用机制（靶点 · 通路）", "化学结构", "ITP 小鼠生存分析", "统计图表",
+     "文献来源", "数据质量与局限性", "数据来源与引用"])
 
 # ---------------------------------------------------------------- search ----------------------
 with tab_search:
@@ -291,6 +292,86 @@ SEX_LABEL = {"f": "雌性 (f)", "m": "雄性 (m)"}
 STAT_LABEL = {"control_median": "对照组中位寿命（天）", "treated_median": "处理组中位寿命（天）",
               "median_pct_change": "中位寿命变化 %", "control_p90": "对照组 P90（天）",
               "treated_p90": "处理组 P90（天）", "p90_pct_change": "P90 变化 %"}
+
+with tab_struct:
+    cs = queries.compound_structures(con)
+    if cs.empty:
+        st.info("尚未获取结构数据。运行 `uv run longevity-lab fetch-pubchem`、"
+                "`fetch-structures`，然后 `build`。")
+    else:
+        STATUS = {"single_component": "单一分子，直接使用",
+                  "salt_parent": "盐 / 水合物 → 使用 PubChem 母体化合物",
+                  "reviewed": "人工复核后指定结构",
+                  "excluded_inorganic": "排除：无机物（不含碳）",
+                  "excluded_metal": "排除：含金属（活性物种可能是金属本身）",
+                  "excluded_by_review": "排除：人工复核（混合物 / 提取物 / 结构不确定）",
+                  "needs_review": "待复核",
+                  "no_structure": "没有 PubChem 结构（名称查不到）"}
+        CHECK = {"same": "完全相同", "same_record": "ChEMBL 存的是同一个盐记录",
+                 "same_connectivity": "骨架相同，立体构型 / 电荷不同",
+                 "differs": "骨架不同（均已人工复核）", "no_chembl": "ChEMBL 中没有",
+                 "no_chembl_structure": "ChEMBL 记录没有结构",
+                 "not_applicable": "没有分析用结构"}
+        usable = cs["structure_status"].isin(["single_component", "salt_parent", "reviewed"])
+        st.subheader("每个化合物用于结构分析的化学结构")
+        st.markdown(f"""
+DrugAge 提供的 PubChem 记录，或按名称自动匹配到的记录，不一定是结构分析应该用的分子：
+- **盐**：例如"盐酸二苯海拉明"的有效成分是二苯海拉明，氯化氢只是让药物更稳定、更易溶的成盐部分；
+- **含金属的盐或配合物**：例如铜盐真正起作用的可能是铜离子，PubChem 给的"母体"却是
+  去掉金属的有机部分，那是另一种物质；
+- **混合物或提取物**：例如鱼油、植物提取物，没有单一结构；
+- **CID 错误**：例如 DrugAge 给 L-缬氨酸的 CID 实际是另一种分子。
+
+本表按固定规则处理，规则处理不了的逐条人工复核；复核中的每个事实都会在构建时与保存的
+PubChem / ChEMBL / 论文原文自动核对。**{int(usable.sum())}/{len(cs)}** 个化合物有可用于分析的结构。
+""")
+        cnt = cs["structure_status"].map(STATUS).value_counts().rename("化合物数")
+        st.dataframe(cnt, width="content")
+        pick = st.multiselect("状态", list(STATUS), default=["reviewed", "excluded_by_review",
+                                                            "excluded_metal", "salt_parent"],
+                              format_func=STATUS.get, key="struct_status")
+        view = cs[cs["structure_status"].isin(pick)] if pick else cs
+        st.dataframe(view.assign(structure_status=view["structure_status"].map(STATUS),
+                                 chembl_check=view["chembl_check"].map(CHECK)),
+                     hide_index=True, column_config={
+            "compound_key": None, "compound_name": "化合物（DrugAge）",
+            "record_cid": st.column_config.NumberColumn("原记录 CID", format="%d"),
+            "id_source": "CID 来源", "record_title": "原记录名称", "record_formula": "原记录分子式",
+            "covalent_unit_count": "组分数", "structure_status": "状态", "basis": "依据",
+            "note": "说明",
+            "analysis_cid": st.column_config.NumberColumn("分析用 CID", format="%d"),
+            "analysis_title": "分析用结构名称", "analysis_formula": "分子式",
+            "analysis_inchikey": "InChIKey", "analysis_smiles": "SMILES",
+            "molecule_chembl_id": "ChEMBL 分子", "chembl_inchikey": None,
+            "chembl_check": "与 ChEMBL 结构比较", "review_id": "复核编号", "reviewer": "复核人"})
+        st.caption("CID 来源：drugage = DrugAge 提供；name_lookup = 按名称自动匹配"
+                   "（未经人工整理）。组分数 > 1 表示盐、水合物或混合物"
+                   "（PubChem CovalentUnitCount）。")
+
+        rv = queries.structure_reviews(con)
+        if not rv.empty:
+            st.subheader("结构人工复核")
+            ev = queries.structure_review_evidence(con)
+            n_draft = int((rv["reviewer"] == "ai_drafted").sum())
+            st.markdown(f"{len(rv)} 条复核，{int((ev['check'] == 'verified').sum())}/{len(ev)} "
+                        f"个事实已与保存的原始记录核对一致。"
+                        f"**{n_draft} 条由 AI 起草，尚未经人确认。**")
+            rid = st.selectbox("查看复核", rv["review_id"].tolist(), key="struct_rid",
+                               format_func=lambda i: f"{i} · " + rv.loc[
+                                   rv["review_id"] == i, "compound_name"].iloc[0])
+            r = rv[rv["review_id"] == rid].iloc[0]
+            act = (f"使用 CID {int(r['analysis_cid'])}" if r["decision"] == "use_cid"
+                   else "不用于结构分析")
+            st.markdown(f"**{r['compound_name']}** · {r['conclusion']} · **{act}**\n\n"
+                        f"{r['explanation']}")
+            CHK = {"verified": "✅ 与保存的记录一致", "mismatch": "❌ 与保存的记录不一致",
+                   "not_fetched": "⚠️ 记录未下载", "not_applicable": "ℹ️ 无法离线核对",
+                   "invalid": "❌ 格式错误"}
+            st.dataframe(ev[ev["review_id"] == rid].assign(
+                check=lambda d: d["check"].map(CHK)), hide_index=True, column_config={
+                "review_id": None, "evidence_no": "#", "source": "来源", "key": "对象",
+                "field": "字段", "expected": "复核中写的值 / 引文", "observed": "保存的记录",
+                "check": "核对"})
 
 with tab_itp:
     if not queries.itp_available(con):

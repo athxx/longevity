@@ -363,3 +363,19 @@ def curation_evidence(con, item_id: str | None = None) -> pd.DataFrame:
 
 def curation_aliases(con) -> pd.DataFrame:
     return con.execute("SELECT * FROM curation_aliases ORDER BY alias_id, file_group_code").df()
+
+
+def compound_structures(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM compound_structures ORDER BY compound_name").df()
+
+
+def structure_reviews(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM structure_reviews ORDER BY review_id").df()
+
+
+def structure_review_evidence(con, review_id: str | None = None) -> pd.DataFrame:
+    sql, params = "SELECT * FROM structure_review_evidence", []
+    if review_id:
+        sql += " WHERE review_id = ?"
+        params.append(review_id)
+    return con.execute(sql + " ORDER BY review_id, evidence_no", params).df()

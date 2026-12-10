@@ -14,6 +14,8 @@ Tables:
 * phase 3 (see lifespan.py): ``itp_mice``, ``itp_files``, ``itp_treatments``,
   ``itp_references``, ``itp_reproduction`` (ITP individual-mouse lifespans; always exist),
   ``drugage_itp_crosscheck`` (DrugAge ITP records recomputed from the raw data).
+* phase 4c (see structures.py): ``compound_structures`` (the structure analyses should use per
+  compound), ``structure_reviews``, ``structure_review_evidence`` (always exist).
 * phase 4b (see curation.py): ``curation_reviews``, ``curation_review_records``,
   ``curation_evidence``, ``curation_aliases`` - the manual review layer from ``curation/``,
   with every quote checked against the PMC / PubMed / MPD texts (always exist).
@@ -31,7 +33,15 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from longevity_lab import __version__, annotations, config, curation, lifespan, release_diff
+from longevity_lab import (
+    __version__,
+    annotations,
+    config,
+    curation,
+    lifespan,
+    release_diff,
+    structures,
+)
 from longevity_lab.clean import clean_drugage, load_raw_csv
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot, utc_now
 from longevity_lab.sources import drugage, pubmed
@@ -109,6 +119,8 @@ def build(
 
     ann = annotations.load(snap_dir.name, clean)
     results += ann.results
+    struct = structures.load(ann.tables, ann.snapshots)
+    results += struct.results
     life = lifespan.load()
     results += life.results
     cur = curation.load(clean, life.tables["itp_mice"], life.page_html)
@@ -127,7 +139,7 @@ def build(
     if pm_dir:
         snapshots.append({"source": pubmed.SOURCE, "snapshot_id": pm_dir.name,
                           "manifest_json": json.dumps(read_manifest(pm_dir), ensure_ascii=False)})
-    snapshots += ann.snapshots + life.snapshots + cur.snapshots
+    snapshots += ann.snapshots + struct.snapshots + life.snapshots + cur.snapshots
     vres = pd.DataFrame([{**r.to_dict(), "example_record_ids": json.dumps(r.example_record_ids)}
                          for r in results])
     info = pd.DataFrame([{"built_at_utc": utc_now().isoformat(),
@@ -149,7 +161,7 @@ def build(
                      else pd.DataFrame(columns=release_diff.COLUMNS, dtype="string"))
         con.execute("CREATE TABLE drugage_release_diff AS SELECT * FROM _df")
         con.unregister("_df")
-        for name, df in {**ann.tables, **life.tables, **cur.tables}.items():
+        for name, df in {**ann.tables, **struct.tables, **life.tables, **cur.tables}.items():
             con.register("_df", df)
             con.execute(f"CREATE TABLE {name} AS SELECT * FROM _df")
             con.unregister("_df")

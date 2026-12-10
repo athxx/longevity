@@ -142,3 +142,25 @@ def test_manual_review_quotes_verified(real_itp):
     q = {r.check_id: r for r in real_itp.execute(
         "SELECT check_id, passed FROM validation_results").df().itertuples()}
     assert q["crosscheck.review_queue"].passed and q["curation.quotes"].passed
+
+
+def test_compound_structures(real_itp):
+    """Structure selection on the real snapshots (2026-12-10). Facts behind the pins are
+    re-checked from the raw responses by `structures.evidence` (see curation/structure_review)."""
+    cs = real_itp.execute("SELECT * FROM compound_structures").df().set_index("compound_name")
+    if cs.empty:
+        pytest.skip("structures not built")
+    ev = real_itp.execute("SELECT * FROM structure_review_evidence").df()
+    if (ev["check"] == "not_fetched").any():
+        pytest.skip("run fetch-structures / fetch-pmc")
+    assert set(ev["check"]) <= {"verified", "not_applicable"}
+    assert (cs["structure_status"] == "needs_review").sum() == 0
+    # salt -> PubChem parent; metal salt never reduced to its organic anion
+    assert cs.loc["Diphenhydramine HCl", "analysis_cid"] == 3100
+    assert cs.loc["Cupric gluconate", "structure_status"] == "excluded_metal"
+    # DrugAge's CID for L-valine is another molecule (S01)
+    v = cs.loc["L-Valine"]
+    assert v["structure_status"] == "reviewed" and v["analysis_cid"] == 6287
+    assert cs.loc["Ginseng extract", "structure_status"] == "excluded_by_review"
+    unreviewed_differs = cs[(cs["chembl_check"] == "differs") & cs["review_id"].isna()]
+    assert unreviewed_differs.empty

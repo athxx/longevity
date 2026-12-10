@@ -12,7 +12,16 @@ from longevity_lab import config, reproduce
 from longevity_lab.build import ValidationFailed, build
 from longevity_lab.clean import clean_drugage
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot
-from longevity_lab.sources import chembl, drugage, itp, pmc, pubchem, pubmed, reactome
+from longevity_lab.sources import (
+    chembl,
+    drugage,
+    itp,
+    pmc,
+    pubchem,
+    pubchem_structure,
+    pubmed,
+    reactome,
+)
 from longevity_lab.validate import format_report, validate_raw
 
 
@@ -86,15 +95,70 @@ def cmd_fetch_itp(args) -> int:
 
 
 def cmd_fetch_pmc(args) -> int:
-    from longevity_lab import curation
+    from longevity_lab import curation, structures
 
     pmcids, pmids = curation.sources_to_fetch()
+    papers = structures.sources_to_fetch()["papers"]
+    pmcids = sorted(set(pmcids) | {p for p in papers if p.startswith("PMC")})
+    pmids = sorted(set(pmids) | {int(p[4:]) for p in papers if p.startswith("PMID")})
     out = pmc.fetch(pmcids, config.raw_dir(pmc.SOURCE), abstract_pmids=pmids)
     m = read_manifest(out)
     print(f"Saved PMC snapshot {out}: {len(m['articles'])} full texts, "
           f"{len(m['abstracts'])} PubMed abstracts")
     for u in m["unavailable"]:
         print(f"  no full text for {u['pmcid']}: {u['reason']}")
+    return 0
+
+
+def cmd_fetch_structures(args) -> int:
+    """PubChem parents / components of every multi-component record, InChIKey lookups for
+    ChEMBL structures that differ from PubChem's, and what curation/structure_review.toml
+    cites."""
+    from longevity_lab import annotations, structures
+
+    snap_dir = _latest(drugage.SOURCE, args.snapshot)
+    clean = clean_drugage(drugage.load_raw(snap_dir)[0], snap_dir.name)
+    ann = annotations.load(snap_dir.name, clean)
+    ci = ann.tables["compound_identifiers"]
+    if ci.empty:
+        print("No PubChem snapshot (run fetch-pubchem first).", file=sys.stderr)
+        return 1
+    pc_id = next(s["snapshot_id"] for s in ann.snapshots if s["source"] == pubchem.SOURCE)
+    multi = ci.loc[ci["multi_component"].fillna(False).astype(bool), "pubchem_cid"]
+    cc = ann.tables["compound_chembl"]
+    mols = ann.tables["chembl_molecules"].drop_duplicates("molecule_chembl_id")
+    keys = mols[mols["molecule_chembl_id"].isin(
+        cc.loc[cc["pubchem_structure_mismatch"].fillna(False).astype(bool),
+               "molecule_chembl_id"])]["inchikey"].dropna()
+    need = structures.sources_to_fetch()
+    out = pubchem_structure.fetch(
+        multi.dropna().astype(int).tolist(), config.raw_dir(pubchem_structure.SOURCE),
+        {pubchem.SOURCE: pc_id}, extra_cids=need["cids"], names=need["names"],
+        inchikeys=sorted(set(keys) | set(need["inchikeys"])),
+        descriptions=need["descriptions"])
+    m = read_manifest(out)
+    print(f"Saved {out}: {m['n_queried_cids']} multi-component CIDs, {m['n_names']} names, "
+          f"{m['n_inchikeys']} InChIKeys, {m['n_descriptions']} descriptions, "
+          f"{m['n_failed_requests']} failed requests")
+    return 0
+
+
+def cmd_structures(args) -> int:
+    from longevity_lab import queries
+
+    con = queries.connect()
+    cs = con.execute("SELECT * FROM compound_structures").df()
+    if cs.empty:
+        print("No structure table (run fetch-pubchem, fetch-structures, build).",
+              file=sys.stderr)
+        return 1
+    print(cs["structure_status"].value_counts().to_string())
+    print("\nChEMBL check:\n" + cs["chembl_check"].value_counts().to_string())
+    rv = con.execute("SELECT * FROM structure_reviews ORDER BY review_id").df()
+    with pd.option_context("display.width", 200, "display.max_colwidth", 60):
+        print("\nReviews:\n" + rv[["review_id", "compound_name", "conclusion", "decision",
+                                    "analysis_cid", "n_verified", "n_failed", "reviewer"]]
+              .to_string(index=False))
     return 0
 
 
@@ -182,7 +246,7 @@ def cmd_build(args) -> int:
 
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
-                   reactome.SOURCE, itp.SOURCE, pmc.SOURCE):
+                   reactome.SOURCE, itp.SOURCE, pmc.SOURCE, pubchem_structure.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -219,6 +283,12 @@ def main(argv: list[str] | None = None) -> int:
                    ).set_defaults(func=cmd_fetch_pmc)
     sub.add_parser("review", help="manual review entries and their quote checks"
                    ).set_defaults(func=cmd_review)
+    fs = sub.add_parser("fetch-structures", help="PubChem parent compounds / components and "
+                        "the records cited in curation/structure_review.toml")
+    fs.add_argument("--snapshot", help="DrugAge snapshot id (default: latest)")
+    fs.set_defaults(func=cmd_fetch_structures)
+    sub.add_parser("structures", help="analysis structure per compound and structure reviews"
+                   ).set_defaults(func=cmd_structures)
     rp = sub.add_parser("reproduce", help="compare published numbers with recomputed ones")
     rp.add_argument("reference", nargs="?", default=reproduce.MILLER_2011.key,
                     choices=sorted(reproduce.REFERENCES))

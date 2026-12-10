@@ -29,6 +29,8 @@ uv run longevity-lab reproduce            # 论文发表值 vs 原始数据重�
 uv run longevity-lab crosscheck           # DrugAge 中 164 条 ITP 记录 vs 原始数据逐条重算
 uv run longevity-lab fetch-pmc            # 下载人工复核引用的论文原文（PMC 全文 / PubMed 摘要）
 uv run longevity-lab review               # 人工复核结论及每条引文的核对结果
+uv run longevity-lab fetch-structures     # PubChem 母体化合物 / 组分（盐、混合物的结构复核用）
+uv run longevity-lab structures           # 每个化合物的分析用结构、结构复核结果
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
 uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
 uv run pytest -m realdata                  # 仅针对本地真实数据的测试
