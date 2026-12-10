@@ -65,3 +65,37 @@ def test_json_feed_used_when_available(real):
     assert con.execute("SELECT drugage_format FROM build_info").fetchone()[0] == "json"
     n_ids = con.execute("SELECT count(DISTINCT drugage_id) FROM drugage").fetchone()[0]
     assert n_ids == con.execute("SELECT count(*) FROM drugage").fetchone()[0]
+
+
+@pytest.fixture(scope="module")
+def real_itp(real):
+    con = real[1]
+    if con.execute("SELECT count(*) FROM itp_mice").fetchone()[0] == 0:
+        pytest.skip("ITP data not fetched/built")
+    return con
+
+
+def test_itp_miller2011_reproduction(real_itp):
+    """Regression guard for the reproduction of Miller et al. 2011 Table 2 (C2006).
+
+    Known state (snapshot 20261210T030749Z): every median except the UT male control is
+    reproduced within rounding; P90s are not (the deposited data were updated after the
+    paper's analysis date). If MPD revises the data, this test tells us what changed.
+    """
+    rep = real_itp.execute("SELECT * FROM itp_reproduction WHERE reference = ?",
+                           ["miller2011_table2"]).df()
+    medians = rep[rep["statistic"].isin(["control_median", "treated_median"])]
+    bad = {(r.sex, r.site, r.statistic) for r in medians.itertuples() if not r.matches}
+    assert bad == {("m", "UT", "control_median")}
+    f = rep[(rep["sex"] == "f") & rep["statistic"].str.contains("median")]
+    assert f["matches"].all()  # female result fully reproduced
+
+
+def test_itp_counts_and_checks(real_itp):
+    n = real_itp.execute("""SELECT count(*), count(DISTINCT cohort), sum(event)
+                            FROM itp_mice""").fetchone()
+    assert n[0] > 30000 and n[1] >= 17
+    errs = real_itp.execute("""SELECT check_id FROM validation_results
+                               WHERE check_id LIKE 'itp.%' AND severity = 'error'
+                               AND NOT passed""").fetchall()
+    assert errs == []

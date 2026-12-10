@@ -24,10 +24,13 @@ def test_build_tables_and_provenance(built):
     con = duckdb.connect(str(built.db_path), read_only=True)
     tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
     from longevity_lab.annotations import SCHEMAS, VIEWS
+    from longevity_lab.lifespan import SCHEMAS as ITP_SCHEMAS
 
     assert tables == {"drugage", "drugage_raw", "pubmed_articles", "dataset_snapshots",
                       "validation_results", "build_info", "drugage_release_diff", *SCHEMAS,
-                      *VIEWS}
+                      *VIEWS, *ITP_SCHEMAS}
+    # ITP tables exist but are empty when fetch-itp was not run
+    assert con.execute("SELECT count(*) FROM itp_mice").fetchone()[0] == 0
     # phase-2 tables exist but are empty when PubChem/ChEMBL/Reactome were not fetched
     assert con.execute("SELECT count(*) FROM compound_pathways").fetchone()[0] == 0
     # raw table is verbatim (whitespace kept), clean table stripped, joined by record_id

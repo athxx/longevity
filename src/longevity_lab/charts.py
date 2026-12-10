@@ -16,9 +16,9 @@ SIG_LABEL = {"significant": "显著 (S)", "not_significant": "不显著 (NS)",
              "not_reported": "未报告 (NA)"}
 PALETTE = {
     "light": {"surface": "#ffffff", "series": ["#257de0", "#f47230", "#00b894"],
-              "rule": "#666666"},
+              "rule": "#666666", "text": "#1f1f1f"},
     "dark": {"surface": "#191919", "series": ["#338ced", "#e76624", "#00a888"],
-             "rule": "#9c9c9c"},
+             "rule": "#9c9c9c", "text": "#e6e6e6"},
 }
 
 
@@ -192,3 +192,56 @@ def target_bar(df: pd.DataFrame, mode: str = "light") -> alt.Chart:
         )
         .properties(height=max(120, 26 * df["target_name"].nunique()))
     )
+
+
+def survival_curves(km: pd.DataFrame, mode: str = "light", labels: list[str] | None = None,
+                    show_ci: bool = True) -> alt.Chart:
+    """Kaplan-Meier step curves. ``km`` = survival.kaplan_meier rows plus a ``label`` column
+    (control first). Colour by fixed slot order (control = slot 1); each line is also named
+    where it crosses S = 0.5, and the workbench shows the numbers as a table (light-mode
+    orange is < 3:1 against white)."""
+    p = _p(mode)
+    labels = labels or list(dict.fromkeys(km["label"]))
+    color = alt.Color("label:N", title=None, sort=labels,
+                      scale=alt.Scale(domain=labels, range=p["series"][:len(labels)]),
+                      legend=alt.Legend(orient="top", symbolSize=110, symbolType="stroke"))
+    x = alt.X("time:Q", title="年龄（天）", scale=alt.Scale(nice=True, zero=True))
+    base = alt.Chart(km)
+    layers = []
+    if show_ci:
+        layers.append(base.mark_area(interpolate="step-after", opacity=0.14).encode(
+            x=x, y=alt.Y("ci_lower:Q"), y2="ci_upper:Q",
+            color=alt.Color("label:N", sort=labels, legend=None,
+                            scale=alt.Scale(domain=labels,
+                                            range=p["series"][:len(labels)]))))
+    half = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(
+        color=p["rule"], strokeWidth=1, opacity=0.6).encode(y="y:Q")
+    hover = alt.selection_point(on="pointerover", nearest=True, fields=["time"], empty=False,
+                                clear="pointerout")
+    line = base.mark_line(interpolate="step-after", strokeWidth=2).encode(
+        x=x, y=alt.Y("survival:Q", title="存活比例 S(t)",
+                      scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%")),
+        color=color)
+    tips = [alt.Tooltip("label:N", title="组"), alt.Tooltip("time:Q", title="年龄（天）"),
+            alt.Tooltip("survival:Q", title="存活比例", format=".1%"),
+            alt.Tooltip("ci_lower:Q", title="95% CI 下限", format=".1%"),
+            alt.Tooltip("ci_upper:Q", title="95% CI 上限", format=".1%"),
+            alt.Tooltip("n_at_risk:Q", title="仍在观察的小鼠"),
+            alt.Tooltip("n_events:Q", title="当天死亡"),
+            alt.Tooltip("n_censored:Q", title="当天退出")]
+    points = base.mark_point(size=90, filled=True, stroke=p["surface"], strokeWidth=2).encode(
+        x=x, y="survival:Q", color=color,
+        opacity=alt.condition(hover, alt.value(1), alt.value(0)), tooltip=tips
+    ).add_params(hover)
+    rule = base.mark_rule(color=p["rule"], strokeWidth=1).encode(x=x).transform_filter(hover)
+    # direct labels where each curve crosses S = 0.5 (the KM median), alternating above/below
+    med = km[km["survival"] <= 0.5].sort_values("time").groupby("label", sort=False).head(1)
+    med = med.assign(text=med["label"] + " · 中位 " + med["time"].round().astype(int).astype(str)
+                     + " 天", y=0.5)
+    layers += [half, line, rule, points]
+    for i, (_, r) in enumerate(med.set_index("label").reindex(labels).dropna(
+            subset=["time"]).reset_index().iterrows()):
+        layers.append(alt.Chart(pd.DataFrame([r])).mark_text(
+            align="left", dx=6, dy=-10 if i % 2 == 0 else 14, fontSize=12,
+            color=p["text"]).encode(x=x, y="y:Q", text="text:N"))
+    return alt.layer(*layers).properties(height=380)

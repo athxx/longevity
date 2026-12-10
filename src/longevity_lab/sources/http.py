@@ -16,6 +16,7 @@ from longevity_lab.provenance import utc_now
 
 USER_AGENT = f"longevity-lab/{__version__} (local research tool)"
 RETRY_STATUSES = frozenset({429})  # plus every 5xx (incl. Cloudflare 520-526)
+RECORDED_HEADERS = ("Last-Modified", "ETag", "Content-Type", "Content-Length")
 
 
 def _retryable(status: int) -> bool:
@@ -36,9 +37,10 @@ class Client:
         self.n_requests = 0
 
     def request(self, method: str, url: str, *, params: dict | None = None,
-                data: dict | None = None) -> dict[str, Any]:
-        """Return {'request', 'status', 'body', 'fetched_at_utc', 'error'}; never raises for
-        HTTP errors (they are recorded), only for programming errors."""
+                data: dict | None = None, binary: bool = False) -> dict[str, Any]:
+        """Return {'request', 'status', 'body', 'headers', 'fetched_at_utc', 'error'}; never
+        raises for HTTP errors (they are recorded), only for programming errors.
+        ``binary=True`` returns the body as bytes (for files saved verbatim)."""
         last_err = None
         for attempt in range(self.retries + 1):
             if self.n_requests:
@@ -54,12 +56,13 @@ class Client:
                 r = None
             if r is not None and not _retryable(r.status_code):
                 return {"request": {"method": method, "url": url, "params": params, "data": data},
-                        "status": r.status_code, "body": r.text,
+                        "status": r.status_code, "body": r.content if binary else r.text,
+                        "headers": {h: r.headers.get(h) for h in RECORDED_HEADERS},
                         "fetched_at_utc": utc_now().isoformat(), "error": None}
             if r is not None:
                 last_err = f"HTTP {r.status_code}"
             if attempt < self.retries:
                 time.sleep(self.backoff * (attempt + 1))
         return {"request": {"method": method, "url": url, "params": params, "data": data},
-                "status": None, "body": None, "fetched_at_utc": utc_now().isoformat(),
-                "error": last_err}
+                "status": None, "body": None, "headers": {},
+                "fetched_at_utc": utc_now().isoformat(), "error": last_err}

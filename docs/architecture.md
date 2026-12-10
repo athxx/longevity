@@ -36,6 +36,17 @@ drugage 快照 ──fetch-pubchem──► pubchem 快照 (derived_from.drugage
 ```
 
 `build` 沿着 `derived_from` 选择与所用 DrugAge 快照一致的下游快照；对不上时使用最新快照并给出警告。
+
+### 第三阶段：ITP 个体寿命数据
+
+```
+phenome.jax.org/projects/ITP1 ──fetch-itp──► itp 快照（独立于 DrugAge）
+                                               project_page.html（文件列表 / 处理对照表 / 参考文献）
+                                               ITP_C<年>_Lifespan.xlsx × 17
+        build: lifespan.load ─► validate_itp ─► itp_mice / itp_files / itp_treatments / itp_references
+                              └► reproduce.compare（论文发表值 vs 重算值）─► itp_reproduction
+工作台 / CLI: survival.py（Kaplan-Meier、log-rank）在查询结果上实时计算
+```
 API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解析后的表随时可以从原始响应重新生成。
 
 ## 设计决策
@@ -65,6 +76,10 @@ API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解
 | `chembl_molecules` / `chembl_mechanisms` / `chembl_targets` / `target_components` | ChEMBL 分子、已整理机制、靶点、靶点的蛋白组分（UniProt） |
 | `protein_pathways` / `reactome_accession_status` | 蛋白 → Reactome 人类通路（含上层类别）；每个蛋白是否有通路 |
 | 视图 `compound_mechanisms` → `compound_target_proteins` → `compound_pathways` | 逐级展开的化合物 → 机制 → 蛋白 → 通路 |
+| `itp_mice` | 每只小鼠一行：`record_id`（拼接后的位置）、`source_file` + `source_row`（xlsx 中的行号，表头为第 1 行）、批次、实验点、性别、组别代号、剂量原文、状态、年龄（天）、`event`（1 = 死亡，0 = 删失） |
+| `itp_files` | 每个工作表：原始表头、多出/缺失的列、MPD 文件 id、URL、SHA-256 |
+| `itp_treatments` / `itp_references` | MPD 项目页上的处理对照表（原文照录）和参考文献列表（含 PubMed ID） |
+| `itp_reproduction` | 论文发表值与重算值的逐项对比（见 `reproduce.py`） |
 
 ## 扩展点
 - 新数据源：`sources/<name>.py`（fetch + manifest）→ `build.py` 中加载 → `validate.py` 加规则 → 测试。

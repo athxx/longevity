@@ -11,6 +11,8 @@ Tables:
 * phase 2 (see annotations.py): ``compound_identifiers``, ``chembl_*``, ``target_components``,
   ``protein_pathways`` + views ``compound_mechanisms`` / ``compound_target_proteins`` /
   ``compound_pathways``. Tables always exist (empty when the sources were not fetched).
+* phase 3 (see lifespan.py): ``itp_mice``, ``itp_files``, ``itp_treatments``,
+  ``itp_references``, ``itp_reproduction`` (ITP individual-mouse lifespans; always exist).
 
 The database is written to a temp file and atomically moved into place.
 """
@@ -25,7 +27,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from longevity_lab import __version__, annotations, config, release_diff
+from longevity_lab import __version__, annotations, config, lifespan, release_diff
 from longevity_lab.clean import clean_drugage, load_raw_csv
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot, utc_now
 from longevity_lab.sources import drugage, pubmed
@@ -103,6 +105,8 @@ def build(
 
     ann = annotations.load(snap_dir.name, clean)
     results += ann.results
+    life = lifespan.load()
+    results += life.results
 
     if has_errors(results) and not force:
         raise ValidationFailed(results)
@@ -114,7 +118,7 @@ def build(
     if pm_dir:
         snapshots.append({"source": pubmed.SOURCE, "snapshot_id": pm_dir.name,
                           "manifest_json": json.dumps(read_manifest(pm_dir), ensure_ascii=False)})
-    snapshots += ann.snapshots
+    snapshots += ann.snapshots + life.snapshots
     vres = pd.DataFrame([{**r.to_dict(), "example_record_ids": json.dumps(r.example_record_ids)}
                          for r in results])
     info = pd.DataFrame([{"built_at_utc": utc_now().isoformat(),
@@ -136,7 +140,7 @@ def build(
                      else pd.DataFrame(columns=release_diff.COLUMNS, dtype="string"))
         con.execute("CREATE TABLE drugage_release_diff AS SELECT * FROM _df")
         con.unregister("_df")
-        for name, df in ann.tables.items():
+        for name, df in {**ann.tables, **life.tables}.items():
             con.register("_df", df)
             con.execute(f"CREATE TABLE {name} AS SELECT * FROM _df")
             con.unregister("_df")

@@ -26,6 +26,7 @@ from longevity_lab.clean import (
 )
 from longevity_lab.provenance import verify_checksums
 from longevity_lab.sources.drugage import EXPECTED_COLUMNS, JSON_EXTRA_MAP
+from longevity_lab.sources.itp import EXPECTED_COLUMNS as EXPECTED_ITP_COLUMNS
 
 EXTREME_EFFECT_PCT = 200.0
 _NUM_RE = re.compile(r"^-?\d+(\.\d+)?$")
@@ -289,3 +290,120 @@ def format_report(results: list[CheckResult]) -> str:
         status = "ok  " if r.passed else "FAIL"
         lines.append(f"[{icon[r.severity]}] {status} {r.check_id}: {r.message}")
     return "\n".join(lines)
+
+
+# --- ITP individual lifespan data (sources/itp.py) --------------------------------------------
+ITP_STATUS = {"dead", "removed"}
+ITP_SEXES = {"m", "f"}
+ITP_SITES = {"TJL", "UM", "UT"}
+ITP_MAX_PLAUSIBLE_AGE_DAYS = 1800  # ~4.9 years; older UM-HET3 mice would deserve a look
+
+
+def _itp_ids(mask: pd.Series, mice: pd.DataFrame) -> list[int]:
+    return [int(i) for i in mice.loc[mask, "record_id"].head(MAX_EXAMPLES)]
+
+
+def _itp_rule(check_id: str, severity: str, mask: pd.Series, mice: pd.DataFrame, ok: str,
+              bad: str) -> CheckResult:
+    n = int(mask.sum())
+    return CheckResult(check_id, severity, n == 0, ok if n == 0 else bad.format(n=n), n,
+                       _itp_ids(mask, mice))
+
+
+def validate_itp(mice: pd.DataFrame, file_info: pd.DataFrame, treatments: pd.DataFrame,
+                 manifest: dict[str, Any], snapshot_dir: Path | None = None) -> list[CheckResult]:
+    """``mice`` = itp.clean_mice output with a 1-based ``record_id`` (position in the
+    concatenated table; ``source_file`` + ``source_row`` locate the row in the spreadsheet)."""
+    out: list[CheckResult] = []
+    if snapshot_dir is not None:
+        problems = verify_checksums(snapshot_dir, manifest)
+        out.append(CheckResult("itp.checksums", "error", not problems,
+                               "All ITP files match their recorded SHA-256" if not problems
+                               else "; ".join(problems)))
+    missing = file_info[file_info["missing_columns"] != ""]
+    out.append(CheckResult(
+        "itp.schema.columns", "error", missing.empty,
+        f"{len(file_info)} sheets have all {len(EXPECTED_ITP_COLUMNS)} expected columns"
+        if missing.empty else "; ".join(f"{r.source_file}: missing {r.missing_columns}"
+                                        for r in missing.itertuples())))
+    extra = file_info[file_info["extra_columns"] != ""]
+    if not extra.empty:
+        out.append(CheckResult("itp.schema.extra_columns", "info", False,
+                               "Extra columns kept as file_note: " + "; ".join(
+                                   f"{r.source_file}: {r.extra_columns}"
+                                   for r in extra.itertuples())))
+    out.append(CheckResult("itp.rows.nonempty", "error", len(mice) > 0, f"{len(mice)} mice",
+                           len(mice)))
+    if not missing.empty or mice.empty:
+        return out
+    file_cohort = "C" + mice["source_file"].str.extract(r"ITP_C(\d{4})_", expand=False)
+    out.append(_itp_rule("itp.cohort_matches_file", "error", mice["cohort"] != file_cohort, mice,
+                         "cohort column matches the file name in every row",
+                         "{n} rows whose cohort differs from the file name"))
+    out.append(_itp_rule("itp.status_values", "error",
+                         ~mice["status"].str.lower().isin(ITP_STATUS).fillna(False), mice,
+                         "status is 'dead' or 'removed' in every row",
+                         "{n} rows with another status value"))
+    out.append(_itp_rule("itp.dead_matches_status", "error",
+                         mice["dead"].fillna(-1).astype(int) != mice["event"], mice,
+                         "dead = 1 exactly when status = dead",
+                         "{n} rows where dead disagrees with status"))
+    out.append(_itp_rule("itp.age_present", "error",
+                         mice["age_days"].isna() | (mice["age_days"].fillna(0) <= 0), mice,
+                         "age (days) is a positive number in every row",
+                         "{n} rows with missing / non-numeric / non-positive age"))
+    out.append(_itp_rule("itp.age_plausible", "warning",
+                         mice["age_days"].fillna(0) > ITP_MAX_PLAUSIBLE_AGE_DAYS, mice,
+                         f"no age above {ITP_MAX_PLAUSIBLE_AGE_DAYS} days",
+                         f"{{n}} mice older than {ITP_MAX_PLAUSIBLE_AGE_DAYS} days (check)"))
+    out.append(_itp_rule("itp.sex_values", "error",
+                         ~mice["sex"].isin(ITP_SEXES).fillna(False), mice,
+                         "sex is m or f in every row", "{n} rows with another sex value"))
+    out.append(_itp_rule("itp.site_values", "warning",
+                         ~mice["site"].isin(ITP_SITES).fillna(False), mice,
+                         "site is TJL, UM or UT in every row", "{n} rows with another site"))
+    out.append(_itp_rule("itp.group_present", "error", mice["group_code"].isna(), mice,
+                         "group present in every row", "{n} rows without group"))
+    dup = mice.duplicated(["cohort", "mouse_id"], keep=False)
+    out.append(_itp_rule("itp.duplicate_mouse_id", "warning", dup, mice,
+                         "mouse id unique within each cohort",
+                         "{n} rows share a mouse id with another row of the same cohort "
+                         "(kept)"))
+    out.append(_itp_rule("itp.file_notes", "info", mice["file_note"].notna(), mice,
+                         "no row-level notes in the files",
+                         "{n} rows carry a note from the file (see file_note)"))
+    text_dose = mice["dose_raw"].notna() & mice["dose_value"].isna()
+    out.append(_itp_rule("itp.dose_text", "info", text_dose, mice,
+                         "every dose is a plain number",
+                         "{n} rows have a non-numeric dose (kept verbatim, e.g. combinations)"))
+    out.append(CheckResult(
+        "itp.removed", "info", True,
+        f"{int((mice['event'] == 0).sum())} mice removed from the study (censored at removal "
+        "age; excluded from ITP-style medians)", int((mice["event"] == 0).sum())))
+    codes = mice.loc[mice["group_code"] != "Control", ["cohort", "group_code"]].drop_duplicates()
+    unmatched = [f"{r.cohort}:{r.group_code}" for r in codes.itertuples()
+                 if match_treatment(treatments, r.cohort, r.group_code) is None]
+    out.append(CheckResult(
+        "itp.group_codes_in_treatment_table", "info", not unmatched,
+        f"all {len(codes)} treatment group codes found in the MPD treatment table"
+        if not unmatched else
+        f"{len(unmatched)}/{len(codes)} group codes not found in the MPD treatment table "
+        f"(shown as raw codes, not guessed): {', '.join(unmatched)}", len(unmatched)))
+    skipped = manifest.get("skipped_files", [])
+    if skipped:
+        out.append(CheckResult("itp.skipped_files", "info", True,
+                               "Not downloaded: " + "; ".join(
+                                   f"{s['name']} ({s['reason']})" for s in skipped)))
+    return out
+
+
+def match_treatment(treatments: pd.DataFrame, cohort: str, group_code: str) -> str | None:
+    """'exact' when the treatment table lists this cohort + code; 'dose_suffix' when the code is
+    a table code plus a dose-level suffix (e.g. Res_hi for Res); otherwise None. No other
+    (fuzzy / case-insensitive) matching."""
+    t = treatments[treatments["cohort"] == cohort]
+    if (t["group_code"] == group_code).any():
+        return "exact"
+    if any(str(group_code).startswith(f"{c}_") for c in t["group_code"].dropna()):
+        return "dose_suffix"
+    return None

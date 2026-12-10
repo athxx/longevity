@@ -15,6 +15,7 @@ uv run longevity-lab fetch-pubmed         # 获取被引文献的书目信息（
 uv run longevity-lab fetch-pubchem        # 第二阶段：化合物名 → PubChem 结构（约 5–10 分钟）
 uv run longevity-lab fetch-chembl         # → ChEMBL 已整理的作用机制与靶点
 uv run longevity-lab fetch-reactome       # → Reactome 人类通路
+uv run longevity-lab fetch-itp            # 第三阶段：ITP 小鼠个体寿命（Mouse Phenome Database）
 uv run longevity-lab build                # 验证 + 清洗 + 构建 data/processed/longevity_lab.duckdb
 uv run streamlit run app/streamlit_app.py # 打开 http://localhost:8501
 ```
@@ -24,6 +25,7 @@ uv run streamlit run app/streamlit_app.py # 打开 http://localhost:8501
 ```bash
 uv run longevity-lab status [-v]          # 查看快照与数据库状态（-v 显示 manifest）
 uv run longevity-lab validate             # 仅验证最新原始快照
+uv run longevity-lab reproduce            # 论文发表值 vs 原始数据重算值（Miller et al. 2011 表 2）
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
 uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
 uv run pytest -m realdata                  # 仅针对本地真实数据的测试
@@ -36,6 +38,7 @@ uv run jupyter lab notebooks/              # 探索性分析
 |---|---|
 | 化合物与研究结果 | 化合物 × 物种汇总；单个化合物的逐条实验结果点图和明细（含剂量、品系、性别、PubMed 链接） |
 | 作用机制（靶点 · 通路） | 化合物的 PubChem 结构与匹配可信度、ChEMBL 已整理的作用机制与靶点、靶点蛋白参与的 Reactome 人类通路；靶点/通路总览（统计关联） |
+| ITP 小鼠生存分析 | ITP 每只小鼠的数据：Kaplan-Meier 生存曲线（95% CI）、中位数与 P90、按实验点分层的 log-rank 检验、原始记录（文件名 + 行号）；Miller 2011 复现检查。不受顶部筛选影响 |
 | 统计图表 | 平均寿命变化分布（按显著性分层）、各物种记录数、研究最多的化合物；每张图都有数据表视图 |
 | 文献来源 | 当前筛选涉及的全部论文（标题、期刊、年份、DOI、PubMed 链接） |
 | 数据质量与局限性 | 所有自动验证结果 + 解读注意事项 |
@@ -66,9 +69,13 @@ DrugAge 及 HAGR 数据采用 [CC BY 3.0](https://creativecommons.org/licenses/b
 | ChEMBL | CC BY-SA 3.0 | Zdrazil B, et al. The ChEMBL Database in 2023. *Nucleic Acids Res.* 2024;52(D1):D1180-D1192. PMID 37933841 |
 | Reactome | 数据为 CC0 | Milacic M, et al. The Reactome Pathway Knowledgebase 2024. *Nucleic Acids Res.* 2024;52(D1):D672-D678. PMID 37941124 |
 
+ITP 个体寿命数据来自 Mouse Phenome Database 项目 ITP1（<https://phenome.jax.org/projects/ITP1>）。MPD 使用条款：数据贡献者放弃版权，数据可自由再利用，但必须遵循学术引用规范（<https://phenome.jax.org/about/termsofuse>）。引用：ITP1 项目（Miller RA, Strong R, Korstanje R, Harrison DE, Rosenthal NA）及 Bogue MA, et al. *Nucleic Acids Res.* 2023;51(D1):D1067-D1074（PMID 36330959，RRID:SCR_003212）；具体结果请引用对应的原始论文（工作台中列出）。
+
 文献书目信息来自 NCBI PubMed E-utilities。默认不发送任何邮箱；如需更高请求速率，可自行设置 `NCBI_EMAIL` / `NCBI_API_KEY` 环境变量。
 
 ## 文档
+
+- [docs/research_plan.md](docs/research_plan.md) — 研究目标、现状与差距、证据层次讲解、分阶段计划
 
 - [docs/glossary.md](docs/glossary.md) — **名词解释**（DNA、蛋白质、靶点、通路、mTOR、p 值、各种 ID……）
 - [docs/architecture.md](docs/architecture.md) — 架构、数据流、表结构

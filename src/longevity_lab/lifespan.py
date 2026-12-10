@@ -1,0 +1,121 @@
+"""Build-time loading of ITP individual-mouse lifespan data (phase 3).
+
+Tables (always created; empty when ``fetch-itp`` has not been run):
+* ``itp_mice``         - one row per mouse; ``record_id`` = 1-based position in the concatenated
+                         files, ``source_file`` + ``source_row`` = cell location in the .xlsx
+* ``itp_files``        - per sheet: original headers, extra / missing columns, MPD file id, URL,
+                         SHA-256
+* ``itp_treatments``   - the treatment table printed on the MPD project page (verbatim texts)
+* ``itp_references``   - the numbered reference list on that page (with PubMed IDs)
+* ``itp_reproduction`` - published numbers vs recomputed ones (reproduce.py)
+"""
+
+from __future__ import annotations
+
+import json
+import warnings
+from dataclasses import dataclass, field
+from typing import Any
+
+import pandas as pd
+
+from longevity_lab import config, reproduce
+from longevity_lab.provenance import list_snapshots, read_manifest
+from longevity_lab.sources import itp
+from longevity_lab.validate import CheckResult, match_treatment, validate_itp
+
+SCHEMAS: dict[str, dict[str, str]] = {
+    "itp_mice": {
+        "record_id": "int64", "source_file": "string", "source_sheet": "string",
+        "source_row": "int64", "population": "string", "cohort": "string", "site": "string",
+        "sex": "string", "mouse_id": "string", "group_code": "string", "dose_raw": "string",
+        "dose_value": "Float64", "age_initiation_raw": "string",
+        "age_initiation_months": "Int64", "status": "string", "dead": "Int64",
+        "age_days": "Int64", "event": "int64", "file_note": "string",
+        "treatment_match": "string", "snapshot_id": "string"},
+    "itp_files": {
+        "source_file": "string", "sheet": "string", "n_rows": "Int64",
+        "original_columns": "string", "extra_columns": "string", "missing_columns": "string",
+        "mpd_file_id": "Int64", "url": "string", "sha256": "string"},
+    "itp_treatments": {
+        "row_in_table": "Int64", "compound_name": "string", "group_code": "string",
+        "cohort": "string", "dose_text": "string", "age_at_initiation_text": "string",
+        "mpd_lifespan_note": "string", "ref_numbers": "string"},
+    "itp_references": {"ref_number": "Int64", "citation": "string", "pubmed_id": "Int64"},
+    "itp_reproduction": {
+        "reference": "string", "sex": "string", "site": "string", "statistic": "string",
+        "published": "Float64", "recomputed": "Float64", "difference": "Float64",
+        "matches": "boolean", "unit": "string"},
+}
+
+
+def conform(table: str, df: pd.DataFrame | None) -> pd.DataFrame:
+    schema = SCHEMAS[table]
+    out = (pd.DataFrame({c: pd.Series(dtype=t) for c, t in schema.items()})
+           if df is None or df.empty else df.copy())
+    for c, t in schema.items():
+        if c not in out:
+            out[c] = pd.Series(pd.NA, index=out.index, dtype=t)
+        out[c] = out[c].astype(t)
+    return out[list(schema)]
+
+
+@dataclass
+class Lifespan:
+    tables: dict[str, pd.DataFrame]
+    snapshots: list[dict[str, Any]] = field(default_factory=list)
+    results: list[CheckResult] = field(default_factory=list)
+
+
+def load(snapshot_id: str | None = None) -> Lifespan:
+    snaps = list_snapshots(config.raw_dir(itp.SOURCE))
+    if snapshot_id is not None:
+        snaps = [s for s in snaps if s.name == snapshot_id]
+    if not snaps:
+        return Lifespan({t: conform(t, None) for t in SCHEMAS}, [], [CheckResult(
+            "itp.data", "info", True,
+            "ITP individual lifespan data not fetched (run `longevity-lab fetch-itp`)")])
+    snap = snaps[-1]
+    manifest = read_manifest(snap)
+    with warnings.catch_warnings():  # openpyxl: "Unknown extension is not supported"
+        warnings.simplefilter("ignore", UserWarning)
+        raw, file_info = itp.load_raw(snap, manifest)
+    mice = itp.clean_mice(raw, snap.name)
+    mice.insert(0, "record_id", range(1, len(mice) + 1))
+    page = (snap / itp.PAGE_NAME).read_text(encoding="utf-8")
+    treatments, references = itp.parse_treatments(page), itp.parse_references(page)
+
+    results = validate_itp(mice, file_info, treatments, manifest, snap)
+    results.append(CheckResult(
+        "itp.treatment_table", "warning", not treatments.empty,
+        f"{len(treatments)} rows parsed from the MPD treatment table, "
+        f"{len(references)} references" if not treatments.empty else
+        "MPD treatment table not found on the saved project page (layout changed?)"))
+
+    pairs = mice[["cohort", "group_code"]].drop_duplicates()
+    pairs["treatment_match"] = [
+        "control" if g == "Control" else match_treatment(treatments, c, g)
+        for c, g in zip(pairs["cohort"], pairs["group_code"], strict=True)]
+    mice = mice.merge(pairs, on=["cohort", "group_code"], how="left")
+
+    by_name = {f["name"]: f for f in manifest.get("lifespan_files", [])}
+    sha = {f["name"]: f["sha256"] for f in manifest.get("files", [])}
+    file_info["mpd_file_id"] = file_info["source_file"].map(
+        lambda n: by_name.get(n, {}).get("mpd_file_id"))
+    file_info["url"] = file_info["source_file"].map(lambda n: by_name.get(n, {}).get("url"))
+    file_info["sha256"] = file_info["source_file"].map(sha)
+
+    repro = reproduce.compare(mice)
+    n_ok, n = int(repro["matches"].sum()), len(repro)
+    med = repro[repro["statistic"].str.contains("median")]
+    results.append(CheckResult(
+        "itp.reproduction.miller2011", "info", n_ok == n,
+        f"Miller et al. 2011 Table 2: {n_ok}/{n} published numbers reproduced within rounding "
+        f"(medians and median % changes: {int(med['matches'].sum())}/{len(med)}); "
+        "see the ITP tab for the differences", n - n_ok))
+
+    tables = {"itp_mice": mice, "itp_files": file_info, "itp_treatments": treatments,
+              "itp_references": references, "itp_reproduction": repro}
+    return Lifespan({t: conform(t, df) for t, df in tables.items()},
+                    [{"source": itp.SOURCE, "snapshot_id": snap.name,
+                      "manifest_json": json.dumps(manifest, ensure_ascii=False)}], results)

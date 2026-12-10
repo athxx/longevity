@@ -8,11 +8,11 @@ import sys
 
 import pandas as pd
 
-from longevity_lab import config
+from longevity_lab import config, reproduce
 from longevity_lab.build import ValidationFailed, build
 from longevity_lab.clean import clean_drugage
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot
-from longevity_lab.sources import chembl, drugage, pubchem, pubmed, reactome
+from longevity_lab.sources import chembl, drugage, itp, pubchem, pubmed, reactome
 from longevity_lab.validate import format_report, validate_raw
 
 
@@ -76,6 +76,32 @@ def cmd_fetch_reactome(args) -> int:
     return 0
 
 
+def cmd_fetch_itp(args) -> int:
+    out = itp.fetch(config.raw_dir(itp.SOURCE))
+    m = read_manifest(out)
+    print(f"Saved ITP snapshot {out}: {len(m['lifespan_files'])} lifespan files")
+    for s in m["skipped_files"]:
+        print(f"  skipped {s['name']}: {s['reason']}")
+    return 0
+
+
+def cmd_reproduce(args) -> int:
+    from longevity_lab import queries
+
+    con = queries.connect()
+    df = con.execute("SELECT * FROM itp_reproduction WHERE reference = ?",
+                     [args.reference]).df()
+    if df.empty:
+        print("No reproduction results (run `fetch-itp` then `build`).", file=sys.stderr)
+        return 1
+    ref = reproduce.REFERENCES[args.reference]
+    print(f"{ref.title}\nPMID {ref.pubmed_id}  {ref.source_url}\n")
+    with pd.option_context("display.width", 140):
+        print(df.drop(columns=["reference"]).round(2).to_string(index=False))
+    print(f"\n{int(df['matches'].sum())}/{len(df)} published numbers reproduced within rounding")
+    return 0
+
+
 def cmd_validate(args) -> int:
     snap_dir = resolve_snapshot(config.raw_dir(drugage.SOURCE), args.snapshot)
     raw, fmt = drugage.load_raw(snap_dir)
@@ -101,7 +127,7 @@ def cmd_build(args) -> int:
 
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
-                   reactome.SOURCE):
+                   reactome.SOURCE, itp.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -132,6 +158,12 @@ def main(argv: list[str] | None = None) -> int:
         sp.set_defaults(func=func)
         if name == "build":
             sp.add_argument("--force", action="store_true", help="build despite errors")
+    sub.add_parser("fetch-itp", help="download ITP individual-mouse lifespan files (MPD)"
+                   ).set_defaults(func=cmd_fetch_itp)
+    rp = sub.add_parser("reproduce", help="compare published numbers with recomputed ones")
+    rp.add_argument("reference", nargs="?", default=reproduce.MILLER_2011.key,
+                    choices=sorted(reproduce.REFERENCES))
+    rp.set_defaults(func=cmd_reproduce)
     st = sub.add_parser("status", help="show snapshots and database state")
     st.add_argument("-v", "--verbose", action="store_true")
     st.set_defaults(func=cmd_status)

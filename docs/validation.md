@@ -25,6 +25,11 @@
 | JSON | 同一化合物只有一个 DrugAge CID | warning |
 | 版本 | 同一快照中 CSV 包与 JSON 的逐条差异 | info |
 | 文献 | 被引 PubMed ID 的元数据覆盖率 | warning |
+| ITP | xlsx 文件 SHA-256 与 manifest 一致；每个工作表都有 11 个预期列（列名别名只接受 `Rx(ppm)`、`age_initiation(mo)`、`age(days)` 三个精确写法） | error |
+| ITP | 批次与文件名一致；状态只含 dead/removed；`dead` 与状态一致；年龄为正数；性别只含 m/f；组别非空 | error |
+| ITP | 实验点只含 TJL/UM/UT；年龄 > 1800 天；同一批次内小鼠编号重复（保留） | warning |
+| ITP | 多出的列（保存为 `file_note`）；非数字剂量（如组合用药，保留原文）；退出研究的小鼠数；组别代号是否在 MPD 对照表中（只做精确匹配和"代号_剂量后缀"匹配，不做模糊匹配）；未下载的文件 | info |
+| ITP | Miller 2011 表 2 复现结果 | info |
 
 ## 当前结论（快照 20261210T021259Z，DrugAge 网站 JSON，3,441 条）
 
@@ -41,5 +46,9 @@
 | PubChem 记录为盐/混合物（152 个，其中 5 个来自名称匹配） | 152 | 标记；ChEMBL 解析到母体分子 |
 | PubChem 与 ChEMBL 对同名物质的结构表示不同 | 40 | 标记；使用 ChEMBL 分子 |
 | 化合物名含 Unicode 连字符 | 12 | 原名保留；搜索键规范化 |
+
+## ITP 快照 20261210T030749Z
+
+17 个批次、36,975 只小鼠，**0 个 error**。需要注意：C2020 有 3 行共用小鼠编号（2 个编号）；1 行带文件内备注 "corrected (was 1644)"；1,763 行的剂量是文字（组合用药、"see publication" 等）；10 个组别代号不在 MPD 对照表中（如 `OH-EST` 与表中的 `OH-Est`）；1,678 只小鼠退出研究（按删失处理）。
 
 完整、实时的结果见工作台的“数据质量与局限性”标签页，或运行 `uv run longevity-lab validate`。

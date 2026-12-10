@@ -271,3 +271,62 @@ def release_diff(con) -> pd.DataFrame:
         ORDER BY compound_name, species, pubmed_id, side, record_id""").df()
     df["group_key"] = df["compound_name"] + "|" + df["species"] + "|" + df["pubmed_id"]
     return df
+
+
+# ---------------------------------------------------------------- ITP (phase 3) -------------
+def itp_available(con) -> bool:
+    return con.execute("SELECT count(*) FROM itp_mice").fetchone()[0] > 0
+
+
+def itp_cohorts(con) -> pd.DataFrame:
+    return con.execute("""
+        SELECT cohort, count(*) AS n_mice, count(DISTINCT group_code) AS n_groups,
+               sum(event) AS n_died, count(*) - sum(event) AS n_removed
+        FROM itp_mice GROUP BY cohort ORDER BY cohort""").df()
+
+
+def itp_groups(con, cohort: str) -> pd.DataFrame:
+    """Groups of one cohort with the matching rows of the MPD treatment table (exact code, or
+    code + dose suffix such as Res_hi -> Res; see validate.match_treatment)."""
+    return con.execute("""
+        WITH g AS (
+            SELECT group_code, any_value(treatment_match) AS treatment_match,
+                   count(*) AS n_mice, string_agg(DISTINCT dose_raw, ' | ') AS dose_in_file,
+                   string_agg(DISTINCT age_initiation_raw, ' | ') AS age_initiation_in_file
+            FROM itp_mice WHERE cohort = ? GROUP BY group_code)
+        SELECT g.*, t.compound_name, t.dose_text, t.age_at_initiation_text, t.ref_numbers
+        FROM g LEFT JOIN itp_treatments t
+          ON t.cohort = ? AND (t.group_code = g.group_code
+              OR (g.treatment_match = 'dose_suffix'
+                  AND starts_with(g.group_code, t.group_code || '_')))
+        ORDER BY g.group_code <> 'Control', g.group_code""", [cohort, cohort]).df()
+
+
+def itp_mice(con, cohort: str, groups: Sequence[str], sex: str | None = None,
+             site: str | None = None) -> pd.DataFrame:
+    sql = """SELECT record_id, source_file, source_row, cohort, site, sex, mouse_id, group_code,
+                    dose_raw, age_initiation_raw, status, age_days, event, file_note
+             FROM itp_mice WHERE cohort = ? AND list_contains(?, group_code)"""
+    params: list[Any] = [cohort, list(groups)]
+    if sex:
+        sql += " AND sex = ?"
+        params.append(sex)
+    if site:
+        sql += " AND site = ?"
+        params.append(site)
+    return con.execute(sql + " ORDER BY record_id", params).df()
+
+
+def itp_references(con, ref_numbers: Sequence[int]) -> pd.DataFrame:
+    return con.execute("""SELECT ref_number, citation, pubmed_id FROM itp_references
+                          WHERE list_contains(?, ref_number) ORDER BY ref_number""",
+                       [list(ref_numbers)]).df()
+
+
+def itp_reproduction(con, reference: str) -> pd.DataFrame:
+    return con.execute("SELECT * FROM itp_reproduction WHERE reference = ? ORDER BY sex DESC",
+                       [reference]).df()
+
+
+def itp_files(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM itp_files ORDER BY source_file").df()

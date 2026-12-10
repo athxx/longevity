@@ -10,10 +10,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from longevity_lab import charts, config, queries
+from longevity_lab import charts, config, queries, reproduce, survival
 from longevity_lab.charts import SIG_LABEL, SIG_ORDER
 from longevity_lab.clean import normalize_name
 from longevity_lab.sources import chembl, pubchem, reactome
+from longevity_lab.sources import itp as itp_source
 
 st.set_page_config(page_title="Longevity Lab · DrugAge", layout="wide")
 
@@ -117,9 +118,9 @@ REC_COLS = {
 # Compounds in the current filter, most-studied first (used by several tabs).
 names = records["compound_name"].value_counts().index.tolist()
 
-tab_search, tab_mech, tab_stats, tab_refs, tab_quality, tab_source = st.tabs(
-    ["化合物与研究结果", "作用机制（靶点 · 通路）", "统计图表", "文献来源", "数据质量与局限性",
-     "数据来源与引用"])
+tab_search, tab_mech, tab_itp, tab_stats, tab_refs, tab_quality, tab_source = st.tabs(
+    ["化合物与研究结果", "作用机制（靶点 · 通路）", "ITP 小鼠生存分析", "统计图表", "文献来源",
+     "数据质量与局限性", "数据来源与引用"])
 
 # ---------------------------------------------------------------- search ----------------------
 with tab_search:
@@ -285,6 +286,162 @@ with tab_mech:
                 "n_compounds": "化合物数", "n_compounds_sig_increase": "有显著延长记录",
                 "n_compounds_sig_decrease": "有显著缩短记录"})
 
+# ---------------------------------------------------------------- ITP survival ----------------
+SEX_LABEL = {"f": "雌性 (f)", "m": "雄性 (m)"}
+STAT_LABEL = {"control_median": "对照组中位寿命（天）", "treated_median": "处理组中位寿命（天）",
+              "median_pct_change": "中位寿命变化 %", "control_p90": "对照组 P90（天）",
+              "treated_p90": "处理组 P90（天）", "p90_pct_change": "P90 变化 %"}
+
+with tab_itp:
+    if not queries.itp_available(con):
+        st.info("尚未获取 ITP 个体寿命数据。运行：")
+        st.code("uv run longevity-lab fetch-itp\nuv run longevity-lab build", language="bash")
+    else:
+        st.markdown("""
+**本页不受上方 DrugAge 筛选条件影响。** 数据是 NIA Interventions Testing Program（ITP）存放在
+Mouse Phenome Database 的**每只小鼠的记录**（死亡或退出研究时的年龄），不是论文里的汇总百分比。
+
+| 这一页的内容 | 陈述类型 |
+|---|---|
+| 每只小鼠的年龄、状态、组别 | **已验证事实**（原始存放数据，可按文件名 + 行号核对） |
+| 化合物名称、剂量文字、开始年龄 | MPD 项目页上的**官方对照表**（原文照录） |
+| 生存曲线、中位数、log-rank p 值 | 本平台对原始数据的**统计分析** |
+| 与论文数字的差异原因 | 除非注明来源，均为**假设** |
+""")
+        coh = queries.itp_cohorts(con)
+        c1, c2, c3, c4 = st.columns([2, 4, 2, 3])
+        cohort = c1.selectbox("批次 (cohort)", coh["cohort"].tolist(),
+                              index=coh["cohort"].tolist().index("C2006")
+                              if "C2006" in coh["cohort"].tolist() else 0)
+        groups = queries.itp_groups(con, cohort)
+        treated_opts = groups.loc[groups["group_code"] != "Control", "group_code"].tolist()
+
+        def _glabel(code: str) -> str:
+            r = groups[groups["group_code"] == code].iloc[0]
+            name = r["compound_name"]
+            return f"{code} · {name if isinstance(name, str) else '（对照表中无此代号）'}"
+
+        treated = c2.selectbox("处理组（与同批次 Control 比较）", treated_opts,
+                               format_func=_glabel)
+        sex = c3.radio("性别", ["f", "m"], format_func=SEX_LABEL.get, horizontal=True)
+        site_opt = c4.radio("实验点", ["all", "TJL", "UM", "UT"], horizontal=True,
+                            format_func=lambda s: "三个合并（按实验点分层检验）"
+                            if s == "all" else s)
+        site_f = None if site_opt == "all" else site_opt
+
+        g = groups[groups["group_code"] == treated].iloc[0]
+        if g["treatment_match"] is None or pd.isna(g["treatment_match"]):
+            st.warning(f"代号 `{treated}` 不在 MPD 对照表中（大小写或写法不同），"
+                       "平台不猜测它对应的化合物，请到 MPD 项目页核对。")
+        else:
+            st.markdown(
+                f"**{g['compound_name']}**（MPD 对照表）· 食物中剂量：{g['dose_text']} · "
+                f"开始给药年龄：{g['age_at_initiation_text']} · 本文件中该组剂量值："
+                f"`{g['dose_in_file']}`"
+                + (" · 注：代号带剂量后缀，按 `代号_后缀` 对应到对照表" if
+                   g["treatment_match"] == "dose_suffix" else ""))
+            if isinstance(g["ref_numbers"], str):
+                refs = queries.itp_references(con, [int(x) for x in g["ref_numbers"].split(",")])
+                for r in refs.itertuples():
+                    link = (f" [PubMed {r.pubmed_id}](https://pubmed.ncbi.nlm.nih.gov/"
+                            f"{r.pubmed_id}/)" if pd.notna(r.pubmed_id) else "")
+                    st.caption(f"[{r.ref_number}] {r.citation}{link}")
+
+        mice = queries.itp_mice(con, cohort, ["Control", treated], sex, site_f)
+        km_parts = []
+        for code in ["Control", treated]:
+            sub = mice[mice["group_code"] == code]
+            if len(sub):
+                km_parts.append(survival.kaplan_meier(sub["age_days"], sub["event"])
+                                .assign(label=code))
+        if len(km_parts) < 2:
+            st.info("所选条件下其中一组没有小鼠。")
+        else:
+            km = pd.concat(km_parts, ignore_index=True)
+            show_ci = st.checkbox("显示 95% 置信区间（Greenwood，log-log 变换）", value=True)
+            st.altair_chart(charts.survival_curves(km, MODE, ["Control", treated], show_ci),
+                            width="stretch")
+            st.caption(f"Kaplan-Meier 曲线：{cohort} · {SEX_LABEL[sex]} · "
+                       f"{'三个实验点合并' if site_f is None else site_f}。"
+                       "退出研究的小鼠在退出年龄处删失（不算死亡）。"
+                       "处理开始前死亡的小鼠也计入处理组。")
+            summ = survival.group_summary(mice, "group_code", reference="Control")
+            st.dataframe(summ, hide_index=True, column_config={
+                "group_code": "组", "n": "小鼠数", "n_died": "死亡", "n_censored": "退出（删失）",
+                "km_median_days": st.column_config.NumberColumn("KM 中位生存（天）", format="%.0f"),
+                "median_age_at_death": st.column_config.NumberColumn(
+                    "中位死亡年龄（天，ITP 论文口径）", format="%.1f"),
+                "p90_age_at_death": st.column_config.NumberColumn("P90 死亡年龄（天）",
+                                                                  format="%.1f"),
+                "median_age_at_death_pct_vs_ref": st.column_config.NumberColumn(
+                    "中位数 vs Control %", format="%+.1f"),
+                "p90_age_at_death_pct_vs_ref": st.column_config.NumberColumn(
+                    "P90 vs Control %", format="%+.1f")})
+            lr = survival.logrank(mice["age_days"], mice["event"], mice["group_code"],
+                                  strata=mice["site"] if site_f is None else None)
+            st.markdown(
+                f"**Log-rank 检验**{'（按实验点分层）' if lr['stratified'] else ''}："
+                f"χ² = {lr['chi2']:.2f}，自由度 {lr['df']}，p = {lr['p_value']:.2g}")
+            st.caption("p 值衡量的是：在这个实验里，两组生存分布不同的统计证据有多强。"
+                       "它不说明机制，不等于效应大小，也不能外推到其他品系、物种或人。"
+                       "本页可以任意切换组别和性别，多次比较会放大假阳性，"
+                       "应以论文预先设定的比较为准。")
+            with st.expander("查看原始记录（可按文件名 + 行号在 xlsx 中核对）"):
+                st.dataframe(mice, hide_index=True)
+            with st.expander("曲线数据表"):
+                st.dataframe(km, hide_index=True)
+
+        st.subheader("复现检查：Miller et al. 2011 表 2")
+        ref = reproduce.MILLER_2011
+        if ref.cohort not in coh["cohort"].tolist():
+            st.info(f"当前数据中没有批次 {ref.cohort}，无法做这项复现检查。")
+        else:
+            rep = queries.itp_reproduction(con, ref.key)
+            st.markdown(
+                f"论文：[{ref.title}]({ref.source_url})（PMID {ref.pubmed_id}）。"
+                "发表值从论文表 2 原文照录；复现值用同样的口径（排除退出研究的小鼠）"
+                "从上面的原始数据重新计算。**一致**表示复现值落在发表值的四舍五入区间（±0.5）内。")
+            n_ok = int(rep["matches"].sum())
+            med = rep[rep["statistic"].str.contains("median")]
+            m1, m2 = st.columns(2)
+            m1.metric("中位寿命相关数字", f"{int(med['matches'].sum())}/{len(med)} 一致")
+            m2.metric("全部数字（含 P90）", f"{n_ok}/{len(rep)} 一致")
+            rep_show = rep.assign(statistic=rep["statistic"].map(STAT_LABEL),
+                                  sex=rep["sex"].map(SEX_LABEL),
+                                  site=rep["site"].replace({"mean": "三点平均"}))
+            st.dataframe(rep_show.drop(columns=["reference", "unit"]), hide_index=True,
+                         column_config={"sex": "性别", "site": "实验点", "statistic": "指标",
+                                        "published": "论文发表值",
+                                        "recomputed": st.column_config.NumberColumn("复现值",
+                                                                                    format="%.1f"),
+                                        "difference": st.column_config.NumberColumn("差值",
+                                                                                    format="%+.1f"),
+                                        "matches": "一致"})
+            c06 = coh[coh["cohort"] == ref.cohort].iloc[0]
+
+            def _v(sex_: str, site_: str, stat: str, col: str = "recomputed") -> float:
+                r = rep[(rep["sex"] == sex_) & (rep["site"] == site_) & (rep["statistic"] == stat)]
+                return float(r[col].iloc[0])
+
+            bad_medians = med[~med["matches"] & med["statistic"].str.endswith("_median")]
+            bad_txt = "；".join(
+                f"{SEX_LABEL[r.sex]} {r.site} {STAT_LABEL[r.statistic]}：复现 {r.recomputed:.1f}，"
+                f"论文 {r.published:.0f}" for r in bad_medians.itertuples()) or "无"
+            st.markdown(f"""
+    **怎么理解这些差异**
+    - **已验证事实（论文原文）**：C2006 入组 2,173 只，125 只退出研究；分析截止 2010-05-12 时还有
+      4 只活着（3 只在雷帕霉素组，都在 TJL）。
+    - **已验证事实（当前快照）**：MPD 文件中 {ref.cohort} 有 {int(c06['n_mice'])} 只，
+      {int(c06['n_removed'])} 只退出，没有仍存活的记录。所以**现在的数据不是论文分析时的那一版**。
+    - **假设（未验证）**：雷帕霉素组的 P90 普遍高于论文值，可能是因为那几只当时还活着的长寿小鼠
+      后来死亡并被补录，P90 对最长寿的少数个体很敏感。
+    - **未解释的中位数差异**：{bad_txt}。需要查 MPD 数据更正记录或联系 ITP。
+    - 三个实验点平均的中位寿命变化：雌性复现 {_v('f', 'mean', 'median_pct_change'):+.1f}%
+      （论文 {_v('f', 'mean', 'median_pct_change', 'published'):+.0f}%），雄性复现
+      {_v('m', 'mean', 'median_pct_change'):+.1f}%（论文
+      {_v('m', 'mean', 'median_pct_change', 'published'):+.0f}%）。
+    """)
+
 # ---------------------------------------------------------------- stats -----------------------
 with tab_stats:
     st.caption("所有图表均基于当前筛选条件；为描述性统计，不代表因果效应或对人类的效果。")
@@ -407,6 +564,10 @@ with tab_source:
         {"来源": "Reactome", "用途": "人类通路", "许可": reactome.LICENSE,
          "许可链接": reactome.LICENSE_URL, "引用": reactome.CITATION,
          "快照": snaps.get("reactome", {}).get("snapshot_id")},
+        {"来源": "ITP / Mouse Phenome Database", "用途": "小鼠个体寿命（生存分析）",
+         "许可": itp_source.LICENSE, "许可链接": itp_source.LICENSE_URL,
+         "引用": " ".join(itp_source.CITATIONS.values()),
+         "快照": snaps.get("itp", {}).get("snapshot_id")},
     ]), hide_index=True, column_config={"许可链接": LINK("许可链接")})
     st.subheader("数据快照与来源清单 (manifest)")
     for s in snaps.values():

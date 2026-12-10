@@ -129,3 +129,43 @@ DrugAge 告诉我们"给动物用了 X，寿命变了多少"，但不告诉我�
 | Reactome | FKBP1A 参与 "mTORC1-mediated signalling" 等通路 | Reactome |
 
 这说明了为什么常说"雷帕霉素抑制 mTOR"：它先与 FKBP12 结合，复合物再抑制 mTORC1。
+
+## 第三阶段：ITP 小鼠个体寿命（Mouse Phenome Database）
+
+### 为什么需要个体数据
+DrugAge 中每条记录只有一个汇总数字（如"平均寿命 +18%"）。有了**每只小鼠**的死亡或退出年龄，就能自己画生存曲线、做检验、计算置信区间，并检查论文和数据库里的汇总数字能不能被复现。
+
+### 来源
+- 项目页：<https://phenome.jax.org/projects/ITP1>（MPD:508；ITP 1 号项目，2004–2026）
+- 文件：项目页上的 `ITP_C<年>_Lifespan.xlsx`（每个批次一个文件）。`fetch-itp` 只下载**完全匹配**这个文件名的文件；页面上标为 "Deprecated file" 的 `... w error.xlsx` 旧版不下载，并记录在 manifest 的 `skipped_files` 中。
+- 项目页本身也保存进快照（`project_page.html`），从中解析：
+  - **处理对照表**：化合物名称、文件中使用的代号、批次、食物中剂量（原文）、开始给药年龄（原文）、MPD 自己的寿命结果摘要（只保存不使用）、参考文献编号；
+  - **参考文献列表**：编号 → 引用文字 → PubMed ID。
+- 使用条款（2026-12-10 核实，<https://phenome.jax.org/about/termsofuse>）："MPD data contributors waive copyright and related rights … Scholarly citation norms must be followed"。
+- 引用：MPD 页面要求引用 RRID:SCR_003212 和 MPD 论文（Bogue et al. 2023, PMID 36330959）；具体数据请引用对应的 ITP 原始论文。
+
+### 字段（`itp_mice`）
+| 原始列 | 平台字段 | 说明 |
+|---|---|---|
+| `population` | 同名 | 都是 UM-HET3 |
+| `cohort` | 同名 | 批次，如 C2006；验证规则检查它与文件名一致 |
+| `site` | 同名 | TJL / UM / UT |
+| `sex` | 同名 | m / f |
+| `id` | `mouse_id` | 小鼠编号 |
+| `group` | `group_code` | 组别代号（Control 或处理代号，如 Rapa、Res_hi） |
+| `dose` / `Rx(ppm)` | `dose_raw`（原文）, `dose_value`（能解析为数字时） | 组合用药等写成文字，原样保留 |
+| `age_initiation` / `age_initiation(mo)` | `age_initiation_raw`, `age_initiation_months` | 开始给药年龄（月）；对照组为空 |
+| `status` | 同名 | dead = 死亡；removed = 退出研究（删失） |
+| `dead` | 同名 | 1 / 0，与 status 一致 |
+| `age` / `age(days)` | `age_days` | 死亡或退出时的年龄（天） |
+| 没有表头的额外列 | `file_note` | 例如 C2020 中的 "corrected (was 1644)" |
+| — | `source_file`, `source_row` | xlsx 文件名和行号（表头为第 1 行），可以在 Excel 中直接核对 |
+| — | `treatment_match` | 代号与 MPD 对照表的匹配方式：exact / dose_suffix（如 Res_hi → Res）/ 空（不在表中，不猜测） |
+
+C2018–C2020 三个文件把单位写进了列名（`Rx(ppm)`、`age_initiation(mo)`、`age(days)`），平台只接受这三个精确的别名。
+
+### 复现检查：Miller et al. 2011 表 2
+- 论文：Miller RA, et al. *J Gerontol A Biol Sci Med Sci.* 2011;66(2):191-201. PMID 20974732，全文 <https://pmc.ncbi.nlm.nih.gov/articles/PMC3021372/>。
+- 表 2 给出 C2006 批次每个实验点、每种性别的对照组与雷帕霉素组中位寿命和 P90，口径是"排除退出研究的小鼠"。发表值从原文照录在 `reproduce.py` 中。
+- 结果（快照 20261210T030749Z）：12 个中位数中 11 个与论文一致（差 ≤ 0.5 天），UT 雄性对照组复现为 813 天、论文为 780 天，**原因未明**；P90 有 6/12 一致，雷帕霉素组普遍偏高。
+- 论文写明的事实：C2006 入组 2,173 只，125 只退出，分析截止 2010-05-12 时有 4 只仍存活。当前文件为 2,172 只、137 只退出，没有存活记录——数据在论文发表后有更新。P90 偏高的一种可能解释（**假设**）是那几只当时还活着的小鼠后来死亡并被补录。

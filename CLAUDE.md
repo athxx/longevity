@@ -13,8 +13,8 @@
 ## 命令
 ```bash
 uv sync
-uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome
-uv run longevity-lab validate | build [--force] | status [-v]
+uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp
+uv run longevity-lab validate | build [--force] | status [-v] | reproduce
 uv run pytest                 # 全部测试；-m realdata 仅跑真实数据测试
 uv run ruff check src app tests
 uv run streamlit run app/streamlit_app.py
@@ -25,6 +25,8 @@ uv run streamlit run app/streamlit_app.py
 - `provenance.py` — 快照 ID、SHA-256、manifest 读写；`SnapshotWriter` 原子写入新快照
 - `sources/http.py` — 统一 User-Agent、限速、重试；HTTP 失败被记录而不是抛出
 - `annotations.py` — 第二阶段表（PubChem → ChEMBL → Reactome）、视图、按 `derived_from` 溯源链选择快照
+- `sources/itp.py` + `lifespan.py` — ITP 个体寿命（MPD）：白名单下载 xlsx、解析处理对照表；build 时加载为 `itp_*` 表
+- `survival.py` — Kaplan-Meier / log-rank（无 I/O，已与 lifelines、statsmodels 交叉验证）；`reproduce.py` — 论文发表值（原文照录）vs 重算值
 - `clean.py` — 原始表 → 清洗表（不删行、不推断）
 - `validate.py` — `CheckResult` 规则：error 阻止构建，warning/info 展示给用户
 - `build.py` — 构建 DuckDB（临时文件 + 原子替换）
@@ -44,5 +46,7 @@ uv run streamlit run app/streamlit_app.py
 - ChEMBL 只导入人工整理的 mechanism，不导入 bioactivity（IC50 等）；“无机制”表示未整理，不表示无靶点。
 - 许可证和引用必须从官方页面/PubMed 核实后再写入代码（例如 Reactome 数据是 CC0，插图才是 CC BY 4.0）。
 - Streamlit 不会热重载 `src/` 中的模块：修改 `src/` 后需重启 streamlit。
+- 生存分析：退出研究的个体 = 删失，不当作死亡也不丢弃；ITP 论文口径的中位数/P90 排除退出个体（Miller 2011 表 2 注），KM 中位数把它们当作删失——两者都展示并注明。
+- 复现检查的发表值必须从原文照录并注明表号和 URL；对不上时如实记录，不调参数去"凑"数字。
 - 隐私：不向外部服务发送用户个人信息（NCBI 邮箱为可选的环境变量）。
 - 每个开发任务都要有可独立运行的测试；提交前运行 `ruff` 和 `pytest`。
