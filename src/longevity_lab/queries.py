@@ -286,20 +286,28 @@ def itp_cohorts(con) -> pd.DataFrame:
 
 
 def itp_groups(con, cohort: str) -> pd.DataFrame:
-    """Groups of one cohort with the matching rows of the MPD treatment table (exact code, or
-    code + dose suffix such as Res_hi -> Res; see validate.match_treatment)."""
+    """Groups of one cohort with the matching rows of the MPD treatment table (exact code,
+    code + dose suffix such as Res_hi -> Res, see validate.match_treatment; or a reviewed alias
+    from ``curation_aliases``, e.g. C2014 TM -> TM5441)."""
     return con.execute("""
         WITH g AS (
             SELECT group_code, any_value(treatment_match) AS treatment_match,
                    count(*) AS n_mice, string_agg(DISTINCT dose_raw, ' | ') AS dose_in_file,
                    string_agg(DISTINCT age_initiation_raw, ' | ') AS age_initiation_in_file
             FROM itp_mice WHERE cohort = ? GROUP BY group_code)
-        SELECT g.*, t.compound_name, t.dose_text, t.age_at_initiation_text, t.ref_numbers
-        FROM g LEFT JOIN itp_treatments t
+        SELECT g.*, coalesce(t.compound_name, a.compound_name) AS compound_name,
+               t.dose_text, t.age_at_initiation_text, t.ref_numbers,
+               a.alias_id, a.mpd_group_code AS alias_mpd_group_code, a.reviewer AS alias_reviewer,
+               a.note AS alias_note
+        FROM g
+        LEFT JOIN curation_aliases a
+          ON g.treatment_match = 'alias' AND a.cohort = ? AND a.file_group_code = g.group_code
+        LEFT JOIN itp_treatments t
           ON t.cohort = ? AND (t.group_code = g.group_code
               OR (g.treatment_match = 'dose_suffix'
-                  AND starts_with(g.group_code, t.group_code || '_')))
-        ORDER BY g.group_code <> 'Control', g.group_code""", [cohort, cohort]).df()
+                  AND starts_with(g.group_code, t.group_code || '_'))
+              OR (g.treatment_match = 'alias' AND t.group_code = a.mpd_group_code))
+        ORDER BY g.group_code <> 'Control', g.group_code""", [cohort, cohort, cohort]).df()
 
 
 def itp_mice(con, cohort: str, groups: Sequence[str], sex: str | None = None,
@@ -339,3 +347,19 @@ def drugage_itp_crosscheck(con, checks: Sequence[str] | None = None) -> pd.DataF
         sql += " WHERE list_contains(?, avg_check) OR list_contains(?, match_status)"
         params += [list(checks), list(checks)]
     return con.execute(sql + " ORDER BY record_id", params).df()
+
+
+def curation_reviews(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM curation_reviews ORDER BY review_id").df()
+
+
+def curation_evidence(con, item_id: str | None = None) -> pd.DataFrame:
+    sql, params = "SELECT * FROM curation_evidence", []
+    if item_id:
+        sql += " WHERE item_id = ?"
+        params.append(item_id)
+    return con.execute(sql + " ORDER BY item_id, evidence_no", params).df()
+
+
+def curation_aliases(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM curation_aliases ORDER BY alias_id, file_group_code").df()

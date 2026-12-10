@@ -24,11 +24,14 @@ def test_build_tables_and_provenance(built):
     con = duckdb.connect(str(built.db_path), read_only=True)
     tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
     from longevity_lab.annotations import SCHEMAS, VIEWS
+    from longevity_lab.curation import SCHEMAS as CURATION_SCHEMAS
     from longevity_lab.lifespan import SCHEMAS as ITP_SCHEMAS
 
     assert tables == {"drugage", "drugage_raw", "pubmed_articles", "dataset_snapshots",
                       "validation_results", "build_info", "drugage_release_diff", *SCHEMAS,
-                      *VIEWS, *ITP_SCHEMAS}
+                      *VIEWS, *ITP_SCHEMAS, *CURATION_SCHEMAS}
+    # the manual review tables exist but are empty without a curation/ file
+    assert con.execute("SELECT count(*) FROM curation_reviews").fetchone()[0] == 0
     # ITP tables exist but are empty when fetch-itp was not run
     assert con.execute("SELECT count(*) FROM itp_mice").fetchone()[0] == 0
     # phase-2 tables exist but are empty when PubChem/ChEMBL/Reactome were not fetched

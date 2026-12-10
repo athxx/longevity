@@ -339,7 +339,12 @@ Mouse Phenome Database 的**每只小鼠的记录**（死亡或退出研究时�
                 f"开始给药年龄：{g['age_at_initiation_text']} · 本文件中该组剂量值："
                 f"`{g['dose_in_file']}`"
                 + (" · 注：代号带剂量后缀，按 `代号_后缀` 对应到对照表" if
-                   g["treatment_match"] == "dose_suffix" else ""))
+                   g["treatment_match"] == "dose_suffix" else "")
+                + (f" · 注：文件代号与对照表写法不同，按人工复核别名 {g['alias_id']} 对应"
+                   + "（" + ("AI 起草、未经人工确认" if g["alias_reviewer"] == "ai_drafted"
+                            else "已人工确认")
+                   + (f"；{g['alias_note']}" if isinstance(g['alias_note'], str) else "") + "）"
+                   if g["treatment_match"] == "alias" else ""))
             if isinstance(g["ref_numbers"], str):
                 refs = queries.itp_references(con, [int(x) for x in g["ref_numbers"].split(",")])
                 for r in refs.itertuples():
@@ -497,7 +502,7 @@ DrugAge 的"平均寿命变化"在不同论文中可能是中位数，也可能�
                 "significance_check": "显著性是否一致",
                 "drugage_max_pct": st.column_config.NumberColumn("DrugAge 最大寿命 %",
                                                                  format="%.1f"),
-                "max_check": "最大寿命核对"})
+                "max_check": "最大寿命核对", "review_ids": "人工复核编号"})
             st.markdown("""
 **怎么读这张表**
 - **一致**：DrugAge 的数字能从原始数据算出来（已验证事实 + 统计重算）。
@@ -507,7 +512,68 @@ DrugAge 的"平均寿命变化"在不同论文中可能是中位数，也可能�
   表格只说明**哪个数字不同**，不判断原因。
 - **未匹配**：剂量、开始年龄或给药方案在 DrugAge 与 MPD 之间不一致或不唯一
   （例如亚甲蓝 27 vs 28 ppm），需要人工对照原文。
+- **人工复核匹配**（matched_by_review）：自动匹配失败，按下方人工复核记录对照原文后确定的组。
 """)
+
+            # ------------------------------------------------ manual review layer
+            st.subheader("人工复核：对照论文原文的结论")
+            rv = queries.curation_reviews(con)
+            if rv.empty:
+                st.info("没有人工复核记录（curation/drugage_itp_review.toml）。")
+            else:
+                ev = queries.curation_evidence(con)
+                n_ok = int((ev["quote_check"] == "verified").sum())
+                n_bad = int((ev["quote_check"] == "not_found").sum())
+                n_draft = int((rv["reviewer"] == "ai_drafted").sum())
+                st.markdown(f"""
+交叉核对中自动方法无法确定的记录（剂量 / 开始年龄 / 方案对不上、数值或显著性不一致、名称不同），
+逐条对照**论文原文**得出结论。每条结论都附上原文引文；构建数据库时，程序会自动检查每条引文能否在
+保存下来的原文（PMC 全文、PubMed 摘要或 MPD 项目页）中**逐字找到**——这一次
+**{n_ok} 条找到，{n_bad} 条找不到**。
+复核结论属于【人工整理】层：不修改 DrugAge 和 ITP 原始数据。
+**{n_draft}/{len(rv)} 条由 AI 起草，尚未经人确认**——请抽查原文后把 `reviewer`
+改为 `user_confirmed`。
+""")
+                CONCL = {"drugage_matches_source": "DrugAge 与论文一致",
+                         "source_internally_inconsistent": "论文自身前后不一致",
+                         "drugage_differs_from_source": "DrugAge 与论文不一致",
+                         "naming_variant": "同一物质的不同写法",
+                         "resolved_by_elimination": "按排除法确定",
+                         "undetermined": "公开资料无法确定"}
+                counts = rv["conclusion"].map(CONCL).value_counts()
+                st.dataframe(counts.rename("条数"), width="content")
+                pick_c = st.multiselect("结论类型", list(CONCL), default=list(CONCL),
+                                        format_func=CONCL.get, key="cur_concl")
+                view = rv[rv["conclusion"].isin(pick_c)]
+                st.dataframe(view.assign(conclusion=view["conclusion"].map(CONCL)),
+                             hide_index=True, column_config={
+                    "review_id": "编号", "topic": "类别", "drugage_record_ids": "DrugAge 记录号",
+                    "question": "问题", "conclusion": "结论", "explanation": "说明",
+                    "resolve_cohort": "对应批次", "resolve_group_code": "对应 ITP 组",
+                    "structure_flag": "结构标记", "reviewer": "复核人",
+                    "reviewed_on": "日期", "n_evidence": "证据条数",
+                    "n_quotes_verified": "引文已核对", "n_quotes_not_found": "引文找不到"})
+                rid = st.selectbox("查看原文证据", view["review_id"].tolist(), key="cur_rid")
+                if rid:
+                    r = rv[rv["review_id"] == rid].iloc[0]
+                    st.markdown(f"**{rid}** · {CONCL.get(r['conclusion'])} — {r['explanation']}")
+                    CHECK = {"verified": "✅ 已在原文中逐字找到",
+                             "not_found": "❌ 原文中找不到",
+                             "source_not_fetched": "⚠️ 原文未下载，无法核对",
+                             "not_applicable": "ℹ️ 外部查询记录（无法离线核对）"}
+                    for e in ev[ev["item_id"] == rid].itertuples():
+                        src = e.source
+                        link = (f"https://pmc.ncbi.nlm.nih.gov/articles/{src}/"
+                                if src.startswith("PMC") else
+                                f"https://pubmed.ncbi.nlm.nih.gov/{src[4:]}/"
+                                if src.startswith("PMID") else
+                                itp.PROJECT_URL if src == "MPD_ITP1" else e.url)
+                        loc = f"，{e.location}" if isinstance(e.location, str) else ""
+                        text = e.quote if isinstance(e.quote, str) else e.observed
+                        st.markdown(f"> {text}\n\n— [{src}]({link}){loc} · "
+                                    f"{CHECK.get(e.quote_check, e.quote_check)}")
+                with st.expander("ITP 文件组别代号别名（文件代号与 MPD 对照表写法不同）"):
+                    st.dataframe(queries.curation_aliases(con), hide_index=True)
 
 # ---------------------------------------------------------------- stats -----------------------
 with tab_stats:

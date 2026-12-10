@@ -31,6 +31,11 @@
 | ITP | 多出的列（保存为 `file_note`）；非数字剂量（如组合用药，保留原文）；退出研究的小鼠数；组别代号是否在 MPD 对照表中（只做精确匹配和"代号_剂量后缀"匹配，不做模糊匹配）；未下载的文件 | info |
 | ITP | Miller 2011 表 2 复现结果 | info |
 | 交叉核对 | DrugAge 的 ITP 记录与原始数据重算值的比较；存在"所有口径都不一致"或"找不到对应组"的记录时为 FAIL（不阻止构建） | warning |
+| 交叉核对 | 未匹配、数值 / 显著性 / 名称不一致的记录都有人工复核；没有复核与自动匹配冲突（`crosscheck.review_queue`） | warning |
+| 人工复核 | 复核文件结构：结论 / 类别 / 复核人在允许的取值内、编号唯一、记录号存在、`resolve_to` 的组和别名代号在 ITP 文件中存在（`curation.schema`） | error |
+| 人工复核 | 每条引文都能在所引原文（PMC 全文 / PubMed 摘要 / MPD 项目页）中逐字找到（`curation.quotes`） | error |
+| 人工复核 | 原文没有下载，引文无法核对（`curation.quotes_unchecked`）；证据来自 DrugAge 记录所引论文以外的文章（`curation.same_paper`） | warning |
+| 人工复核 | 各结论类型的条数；多少条还是 AI 起草、未经人确认（`curation.status`） | info |
 
 ## 当前结论（快照 20261210T021259Z，DrugAge 网站 JSON，3,441 条）
 

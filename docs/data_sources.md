@@ -160,7 +160,7 @@ DrugAge 中每条记录只有一个汇总数字（如"平均寿命 +18%"）。�
 | `age` / `age(days)` | `age_days` | 死亡或退出时的年龄（天） |
 | 没有表头的额外列 | `file_note` | 例如 C2020 中的 "corrected (was 1644)" |
 | — | `source_file`, `source_row` | xlsx 文件名和行号（表头为第 1 行），可以在 Excel 中直接核对 |
-| — | `treatment_match` | 代号与 MPD 对照表的匹配方式：exact / dose_suffix（如 Res_hi → Res）/ 空（不在表中，不猜测） |
+| — | `treatment_match` | 代号与 MPD 对照表的匹配方式：exact / dose_suffix（如 Res_hi → Res）/ alias（人工复核的别名，见下文"人工复核"）/ 空（不在表中，不猜测） |
 
 C2018–C2020 三个文件把单位写进了列名（`Rx(ppm)`、`age_initiation(mo)`、`age(days)`），平台只接受这三个精确的别名。
 
@@ -171,7 +171,18 @@ DrugAge 中 164 条 ITP 记录逐条用原始数据重算（`uv run longevity-la
 
 **重算口径**：DrugAge 的"平均寿命变化"按原论文报告的平均数或中位数录入，ITP 论文的汇总方式也不同，所以每条记录都在 8 种口径下重算：统计量（中位数 / 平均数）× 汇总（合并实验点 / 各实验点平均）× 对象（全部小鼠 / 活到开始给药年龄的小鼠）。月龄换算为天时按 ITP 论文自己的写法用每月 30 天（Miller 2011：9 个月 = 270 天；Harrison 2009：20 个月 = 600 天）。相差 ≤ 1 个百分点算一致；同时单独报告只用默认口径（合并实验点的中位数，全部小鼠）的严格结果。
 
-**结果**（2026-12-10 快照）：
+**结果**（2026-12-10 快照；括号中是加入人工复核之前的数字）：
+
+| | 条数 |
+|---|---|
+| 匹配到原始数据 | 164 / 164：自动 142（含 TM5441 经别名匹配的 2 条），人工复核 22（之前：自动 140，未匹配 24） |
+| 平均寿命变化一致：严格（默认口径） | 121 / 164（100 / 140） |
+| 平均寿命变化一致：宽松（任一口径） | 149 / 164（126 / 140） |
+| DrugAge 记为 0%（不显著），原始数据并非 0 | 11 |
+| 所有口径都不一致 | 4：卡格列净 C2020 雄性（论文 +14%，现数据 +12.6%）；雷帕霉素 C2009 高剂量雄性（论文 +23%）；亚甲蓝雌性（论文 +1%，现数据对照组中位数变了）——这 3 条 DrugAge 与论文一致；硫代硫酸钠雄性（无法确定） |
+| 显著性与分层 log-rank 一致 / 不一致 | 160 / 4：4 条都经原文核实是 **DrugAge 与论文不一致**（见人工复核 R25–R28） |
+
+<details><summary>加入人工复核之前（phase 4a）的结果</summary>
 
 | | 条数 |
 |---|---|
@@ -183,9 +194,32 @@ DrugAge 中 164 条 ITP 记录逐条用原始数据重算（`uv run longevity-la
 | 显著性与分层 log-rank 一致 / 不一致 | 137 / 3 |
 | 未匹配（剂量、月龄或方案对不上或不唯一） | 24：亚甲蓝 DrugAge 27 ppm vs MPD 28 ppm；富马酸二甲酯 10 vs 9 个月；SG1002 16 vs 18 个月、"5–9 个月"；非瑟酮和 C2015 雷帕霉素有多种给药方案；PB125 和 Protandim 是组合或分段剂量；TM5441 的文件代号 `TM` 不在 MPD 对照表中 |
 
+</details>
+
 经原文核实的例子：DrugAge 记录 2608（雷帕霉素，20 个月起，雄性）记为 +9%。按中位数重算是 +19.5%，看似错误。但 Harrison 2009（PMID 19587680，PMC2786175）正文写的是"Mean lifespan increases for males were 5%, 8%, and 15% (TJL, UM, UT)"，三点平均正是 9%。只统计活到 600 天开始给药的小鼠时，重算为 4.9% / 7.5% / 15.1%。所以 DrugAge 是对的，差异来自统计口径。
 
-名称差异只标记、不判断，例如 DrugAge "2-(2-hydroxyphenyl)benzothiazole" vs MPD "2-(2-Hydroxyphenyl)benzoxazole"、"16-alpha-hydroxyestradiol" vs "16-a-hydroxyestriol"。
+名称差异由程序只标记、不判断；逐条判断见下面的人工复核（R16–R23）。
+
+### 人工复核（`curation/drugage_itp_review.toml`）
+自动交叉核对无法确定的记录，逐条对照**论文原文**写出结论。这是单独的、进 git 的一层：不修改 DrugAge 和 ITP 原始数据，构建时读入 `curation_*` 表。
+
+- **原文来源**：`uv run longevity-lab fetch-pmc` 用 NCBI E-utilities（efetch，db=pmc / db=pubmed）下载复核文件中引用的 PMC 全文 XML 和 PubMed 摘要，保存为快照 `data/raw/pmc/<id>/`，manifest 记录每篇文章自己的许可声明。PMC 网页对自动访问显示人机验证，平台不绕过，只用官方 API。出版商不允许通过接口提供全文的文章（如 PMC3021372、PMC11336000）只能用摘要。原文只在本地用于核对引文，不提交、不分发。
+- **自动核对**（每次 build）：每条引文规范化（Unicode NFKC、统一引号 / 破折号 / 空格、合并空白）后必须能在所引原文中**逐字找到**，找不到是 error；引用来源是否就是该 DrugAge 记录所引的论文（`same_paper`）；记录号、`resolve_to` 指向的组、别名的文件代号都必须存在。`source = "url"` 的证据（如 PubChem 查询）只记录查询 URL、看到的结果和日期，无法离线复核。
+- **对交叉核对的作用**：`resolve_to` 把自动匹配失败的记录连到指定组，`match_status = matched_by_review`，并在 `match_note` 中写明复核编号和自动匹配失败的原因。复核**不会**覆盖与之不同的自动匹配——那种情况标为 `review_conflict`。组别代号别名（如 C2014 文件代号 `TM` = MPD 表中的 `TM5441`）让 10 个原本对不上 MPD 对照表的代号有了化合物名称。
+- **复核人**：`ai_drafted` = AI 根据引文起草，尚未经人确认；人抽查后改为 `user_confirmed`。
+
+**结论**（28 条，2026-12-10）：
+
+| 结论 | 条数 | 例子 |
+|---|---|---|
+| DrugAge 与论文一致（另一来源不同） | 12 | 富马酸二甲酯：论文表 1 写 10 个月开始，DrugAge 照录，MPD 写 9 个月；卡格列净雄性 +14%、雷帕霉素雄性 +23% 都是论文原值 |
+| 论文自身前后不一致 | 3 | 亚甲蓝：结果部分 27 mg/kg，方法部分 28 ppm；SG1002：表 1 写 16 个月，方法写 18 个月；HBX：名称是 benzo**thiazole**，同一句的 CAS 号 835-64-3 在 PubChem 中是 benzo**xazole** |
+| **DrugAge 与论文不一致** | 4 | 显著性：阿卡波糖 400 ppm 雌性（论文 p = 0.03，DrugAge 记不显著）；美克洛嗪、霉酚酸、Protandim 的雌性记录（论文写明不显著，DrugAge 记显著） |
+| 同一物质的不同写法 | 6 | 4-OH-PBN、MIF098、L-亮氨酸、INT-767、草酰乙酸、中链甘油三酯 |
+| 按排除法确定 | 1 | C2014 文件代号 `TM` = TM5441 |
+| 公开资料无法确定 | 2 | 硫代硫酸钠雄性数值；DrugAge "16-alpha-hydroxyestradiol"（PubChem 中是雌三醇的同义名）与论文 "16α-hydroxyestriol"（PubChem 查不到）是否同一物质 |
+
+另有 3 条结构标记：HBX、16α-羟基雌三醇（`uncertain`：结构不确定）；PB125、Protandim、中链甘油三酯（`mixture`：混合物，没有单一结构）。后续结构分析应排除或单独处理这些化合物。
 
 ### 复现检查：Miller et al. 2011 表 2
 - 论文：Miller RA, et al. *J Gerontol A Biol Sci Med Sci.* 2011;66(2):191-201. PMID 20974732，全文 <https://pmc.ncbi.nlm.nih.gov/articles/PMC3021372/>。

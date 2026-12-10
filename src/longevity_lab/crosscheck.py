@@ -62,7 +62,8 @@ COLUMNS = [
     "avg_best_value", "avg_difference", "avg_spread", "avg_definitions",
     "logrank_p_stratified", "significance_check",
     "drugage_max_pct", "pooled_p90_pct", "site_mean_p90_pct", "max_check",
-    "max_best_definition", "max_definitions"]
+    "max_best_definition", "max_definitions", "review_ids"]
+MATCHED = ("matched", "matched_by_review")
 
 
 def parse_drugage_dose_ppm(text) -> float | None:
@@ -112,13 +113,25 @@ def _file_groups(mice: pd.DataFrame) -> pd.DataFrame:
     return g
 
 
-def _treatment_name(cited: pd.DataFrame, cohort: str, group: str) -> str | None:
+def _treatment_name(cited: pd.DataFrame, cohort: str, group: str,
+                    aliases: dict | None = None) -> str | None:
+    """MPD treatment-table name of a file group: exact code, code + dose suffix, or a reviewed
+    alias (``curation/``; e.g. C2014 file code TM = table code TM5441)."""
+    alias = (aliases or {}).get((cohort, group))
+    if alias is not None:
+        if alias.get("mpd_group_code"):
+            t = cited[(cited["cohort"] == cohort)
+                      & (cited["group_code"] == alias["mpd_group_code"])]
+            if len(t) == 1:
+                return t["compound_name"].iloc[0]
+        return alias.get("compound_name")
     t = cited[(cited["cohort"] == cohort) & cited["group_code"].map(
         lambda c: group == c or str(group).startswith(f"{c}_"))]
     return t["compound_name"].iloc[0] if len(t) == 1 else None
 
 
-def _match(rec, cited: pd.DataFrame, groups: pd.DataFrame) -> tuple[str, str, dict | None]:
+def _match(rec, cited: pd.DataFrame, groups: pd.DataFrame, aliases: dict | None = None
+           ) -> tuple[str, str, dict | None]:
     cohorts = sorted(cited["cohort"].unique())
     dose = parse_drugage_dose_ppm(rec.dosage)
     age = parse_months(rec.age_at_initiation)
@@ -135,8 +148,9 @@ def _match(rec, cited: pd.DataFrame, groups: pd.DataFrame) -> tuple[str, str, di
         return "matched", "unique dose + start age in the paper's cohorts", exact.iloc[0].to_dict()
     if len(exact) > 1 and unsure.empty:
         key = normalize_compound(rec.compound_name)
-        named = exact[[normalize_compound(_treatment_name(cited, r.cohort, r.group_code) or "")
-                       == key for r in exact.itertuples()]]
+        named = exact[[normalize_compound(
+            _treatment_name(cited, r.cohort, r.group_code, aliases) or "") == key
+            for r in exact.itertuples()]]
         if len(named) == 1:
             return "matched", ("dose + start age shared by several groups; resolved by exact "
                                "(normalised) compound name"), named.iloc[0].to_dict()
@@ -247,9 +261,35 @@ def _fmt_defs(defs: dict[str, float]) -> str | None:
     return "; ".join(f"{k}: {v:+.1f}%" for k, v in defs.items()) or None
 
 
+def _apply_override(status: str, note: str, grp: dict | None, ov: dict, groups: pd.DataFrame
+                    ) -> tuple[str, str, dict | None]:
+    """A reviewed ``resolve_to`` (curation/) links a record the automatic matching could not
+    settle. It never replaces a different automatic match: that is reported as a conflict."""
+    target = groups[(groups["cohort"] == ov["cohort"]) & (groups["group_code"] == ov["group_code"])]
+    if target.empty:
+        return "review_conflict", f"{ov['review_id']}: {ov['cohort']}:{ov['group_code']} " \
+                                  "not in the lifespan files", None
+    if status == "matched":
+        if (grp["cohort"], grp["group_code"]) == (ov["cohort"], ov["group_code"]):
+            return status, f"{note}; confirmed by review {ov['review_id']}", grp
+        return "review_conflict", (f"automatic match {grp['cohort']}:{grp['group_code']} "
+                                   f"differs from review {ov['review_id']} "
+                                   f"({ov['cohort']}:{ov['group_code']})"), None
+    return "matched_by_review", (f"review {ov['review_id']} -> {ov['cohort']}:"
+                                 f"{ov['group_code']} (automatic: {status}: {note})"), \
+        target.iloc[0].to_dict()
+
+
 def compare(drugage: pd.DataFrame, mice: pd.DataFrame, treatments: pd.DataFrame,
-            references: pd.DataFrame) -> pd.DataFrame:
-    """One row per DrugAge ITP record (``is_itp``)."""
+            references: pd.DataFrame, overrides: dict[int, dict] | None = None,
+            aliases: dict | None = None, review_ids: dict[int, str] | None = None
+            ) -> pd.DataFrame:
+    """One row per DrugAge ITP record (``is_itp``).
+
+    ``overrides`` (record_id -> {cohort, group_code, review_id}), ``aliases`` ((cohort, file
+    code) -> {mpd_group_code, compound_name}) and ``review_ids`` (record_id -> review ids) come
+    from the manual review layer (curation.py); all default to none."""
+    overrides, review_ids = overrides or {}, review_ids or {}
     recs = drugage[drugage["is_itp"].fillna(False).astype(bool)].sort_values("record_id")
     if recs.empty or mice.empty:
         return pd.DataFrame(columns=COLUMNS)
@@ -268,23 +308,28 @@ def compare(drugage: pd.DataFrame, mice: pd.DataFrame, treatments: pd.DataFrame,
         ref = ref_of.get(int(rec.pubmed_id)) if pd.notna(rec.pubmed_id) else None
         row["mpd_ref_number"] = ref
         sex = SEX.get(rec.gender)
+        status, note, grp, cited = None, None, None, cites
         if ref is None:
-            row.update(match_status="no_reference",
-                       match_note="PubMed ID not in the MPD reference list")
+            status, note = "no_reference", "PubMed ID not in the MPD reference list"
         elif sex is None:
-            row.update(match_status="unparseable", match_note=f"sex {rec.gender!r}")
+            status, note = "unparseable", f"sex {rec.gender!r}"
         else:
             cited = cites[cites["refs"].map(lambda r, ref=ref: str(ref) in r)]
-            status, note, grp = _match(rec, cited, groups)
-            row.update(match_status=status, match_note=note)
-            if grp is not None:
-                row.update(cohort=grp["cohort"], group_code=grp["group_code"])
-                mpd_name = _treatment_name(cited, grp["cohort"], grp["group_code"])
-                row["mpd_compound_name"] = mpd_name
-                row["name_check"] = ("no_mpd_name" if mpd_name is None else
-                                     "same" if normalize_compound(mpd_name)
-                                     == normalize_compound(rec.compound_name) else "differs")
-                row.update(_stats(mice, grp["cohort"], grp["group_code"], sex))
+            status, note, grp = _match(rec, cited, groups, aliases)
+        ov = overrides.get(int(rec.record_id))
+        if ov is not None and sex is not None:
+            status, note, grp = _apply_override(status, note, grp, ov, groups)
+            cited = cites
+        row.update(match_status=status, match_note=note,
+                   review_ids=review_ids.get(int(rec.record_id)))
+        if grp is not None:
+            row.update(cohort=grp["cohort"], group_code=grp["group_code"])
+            mpd_name = _treatment_name(cited, grp["cohort"], grp["group_code"], aliases)
+            row["mpd_compound_name"] = mpd_name
+            row["name_check"] = ("no_mpd_name" if mpd_name is None else
+                                 "same" if normalize_compound(mpd_name)
+                                 == normalize_compound(rec.compound_name) else "differs")
+            row.update(_stats(mice, grp["cohort"], grp["group_code"], sex))
         avg_defs, max_defs = row.pop("avg_defs", {}), row.pop("max_defs", {})
         best, val = _closest(row["drugage_avg_pct"], avg_defs)
         row.update(avg_best_definition=best, avg_best_value=val,
@@ -292,7 +337,7 @@ def compare(drugage: pd.DataFrame, mice: pd.DataFrame, treatments: pd.DataFrame,
                    avg_spread=(max(avg_defs.values()) - min(avg_defs.values()))
                    if avg_defs else None,
                    avg_definitions=_fmt_defs(avg_defs), max_definitions=_fmt_defs(max_defs))
-        if row["match_status"] == "matched":
+        if row["match_status"] in MATCHED:
             row["avg_check"] = _avg_check(row)
             prim = avg_defs.get(PRIMARY)
             da = row["drugage_avg_pct"]
@@ -307,10 +352,12 @@ def compare(drugage: pd.DataFrame, mice: pd.DataFrame, treatments: pd.DataFrame,
 
 
 def summary(df: pd.DataFrame) -> dict[str, int]:
-    m = df[df["match_status"] == "matched"]
+    m = df[df["match_status"].isin(MATCHED)]
     return {
         "records": len(df), "matched": len(m),
-        "not_matched": int((df["match_status"] != "matched").sum()),
+        "matched_automatically": int((df["match_status"] == "matched").sum()),
+        "matched_by_review": int((df["match_status"] == "matched_by_review").sum()),
+        "not_matched": int((~df["match_status"].isin(MATCHED)).sum()),
         "avg_consistent_any": int((m["avg_check"] == "consistent").sum()),
         "avg_consistent_primary": int(m["avg_consistent_primary"].fillna(False).sum()),
         "avg_recorded_as_zero": int((m["avg_check"] == "recorded_as_zero").sum()),

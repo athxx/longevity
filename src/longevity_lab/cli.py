@@ -12,7 +12,7 @@ from longevity_lab import config, reproduce
 from longevity_lab.build import ValidationFailed, build
 from longevity_lab.clean import clean_drugage
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot
-from longevity_lab.sources import chembl, drugage, itp, pubchem, pubmed, reactome
+from longevity_lab.sources import chembl, drugage, itp, pmc, pubchem, pubmed, reactome
 from longevity_lab.validate import format_report, validate_raw
 
 
@@ -85,6 +85,42 @@ def cmd_fetch_itp(args) -> int:
     return 0
 
 
+def cmd_fetch_pmc(args) -> int:
+    from longevity_lab import curation
+
+    pmcids, pmids = curation.sources_to_fetch()
+    out = pmc.fetch(pmcids, config.raw_dir(pmc.SOURCE), abstract_pmids=pmids)
+    m = read_manifest(out)
+    print(f"Saved PMC snapshot {out}: {len(m['articles'])} full texts, "
+          f"{len(m['abstracts'])} PubMed abstracts")
+    for u in m["unavailable"]:
+        print(f"  no full text for {u['pmcid']}: {u['reason']}")
+    return 0
+
+
+def cmd_review(args) -> int:
+    from longevity_lab import queries
+
+    con = queries.connect()
+    rv = queries.curation_reviews(con)
+    if rv.empty:
+        print("No manual reviews in the database (run `build`).", file=sys.stderr)
+        return 1
+    ev = queries.curation_evidence(con)
+    for r in rv.itertuples():
+        to = f" -> {r.resolve_cohort}:{r.resolve_group_code}" if pd.notna(r.resolve_cohort) \
+            else ""
+        print(f"{r.review_id} [{r.reviewer}] records {r.drugage_record_ids}: {r.conclusion}{to}")
+        print(f"    {r.question}")
+        for e in ev[ev["item_id"] == r.review_id].itertuples():
+            text = e.quote if pd.notna(e.quote) else e.observed
+            print(f"    - {e.source} ({e.quote_check}): {text}")
+    bad = ev[ev["quote_check"] == "not_found"]
+    print(f"\n{len(rv)} reviews; {int((ev['quote_check'] == 'verified').sum())}/{len(ev)} "
+          f"evidence quotes verified verbatim; {len(bad)} not found")
+    return 1 if len(bad) else 0
+
+
 def cmd_reproduce(args) -> int:
     from longevity_lab import queries
 
@@ -112,9 +148,10 @@ def cmd_crosscheck(args) -> int:
     for k, v in crosscheck.summary(df).items():
         print(f"{k:24s} {v}")
     cols = ["record_id", "compound_name", "gender", "cohort", "group_code", "drugage_avg_pct",
-            "avg_best_value", "avg_best_definition", "avg_check", "match_status"]
+            "avg_best_value", "avg_best_definition", "avg_check", "match_status", "review_ids"]
     show = df[df["avg_check"].isin(["differs", "recorded_as_zero"])
-              | ~df["match_status"].eq("matched")]
+              | ~df["match_status"].isin(crosscheck.MATCHED)
+              | df["review_ids"].notna()]
     with pd.option_context("display.width", 200, "display.max_colwidth", 45):
         print("\nRecords needing attention:\n" + show[cols].round(1).to_string(index=False))
     return 0
@@ -145,7 +182,7 @@ def cmd_build(args) -> int:
 
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
-                   reactome.SOURCE, itp.SOURCE):
+                   reactome.SOURCE, itp.SOURCE, pmc.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -178,6 +215,10 @@ def main(argv: list[str] | None = None) -> int:
             sp.add_argument("--force", action="store_true", help="build despite errors")
     sub.add_parser("fetch-itp", help="download ITP individual-mouse lifespan files (MPD)"
                    ).set_defaults(func=cmd_fetch_itp)
+    sub.add_parser("fetch-pmc", help="full texts / abstracts cited as evidence in curation/"
+                   ).set_defaults(func=cmd_fetch_pmc)
+    sub.add_parser("review", help="manual review entries and their quote checks"
+                   ).set_defaults(func=cmd_review)
     rp = sub.add_parser("reproduce", help="compare published numbers with recomputed ones")
     rp.add_argument("reference", nargs="?", default=reproduce.MILLER_2011.key,
                     choices=sorted(reproduce.REFERENCES))

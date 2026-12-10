@@ -45,7 +45,17 @@ phenome.jax.org/projects/ITP1 ──fetch-itp──► itp 快照（独立于 Dr
                                                ITP_C<年>_Lifespan.xlsx × 17
         build: lifespan.load ─► validate_itp ─► itp_mice / itp_files / itp_treatments / itp_references
                               └► reproduce.compare（论文发表值 vs 重算值）─► itp_reproduction
-        build: crosscheck.compare(DrugAge 清洗表, itp_*) ─► drugage_itp_crosscheck
+        build: crosscheck.compare(DrugAge 清洗表, itp_*, 人工复核) ─► drugage_itp_crosscheck
+```
+
+### 第四阶段 b：人工复核层
+
+```
+curation/drugage_itp_review.toml（进 git）──fetch-pmc──► pmc 快照（PMC 全文 XML、PubMed 摘要）
+        build: curation.load ─► 引文逐字核对（PMC / PubMed / MPD 项目页）、记录号与组别存在性
+                              ─► curation_reviews / curation_review_records / curation_evidence /
+                                 curation_aliases
+                              └► resolve_to 与别名 ─► crosscheck（matched_by_review）、itp_mice.treatment_match
 工作台 / CLI: survival.py（Kaplan-Meier、log-rank）在查询结果上实时计算
 ```
 API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解析后的表随时可以从原始响应重新生成。
@@ -81,7 +91,10 @@ API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解
 | `itp_files` | 每个工作表：原始表头、多出/缺失的列、MPD 文件 id、URL、SHA-256 |
 | `itp_treatments` / `itp_references` | MPD 项目页上的处理对照表（原文照录）和参考文献列表（含 PubMed ID） |
 | `itp_reproduction` | 论文发表值与重算值的逐项对比（见 `reproduce.py`） |
-| `drugage_itp_crosscheck` | DrugAge 每条 ITP 记录：匹配状态与说明、对应的 ITP 批次和组、8 种口径的重算值、最接近的口径、核对结果（consistent / recorded_as_zero / differs）、显著性对比（见 `crosscheck.py`） |
+| `drugage_itp_crosscheck` | DrugAge 每条 ITP 记录：匹配状态与说明（matched / matched_by_review / …）、对应的 ITP 批次和组、8 种口径的重算值、最接近的口径、核对结果（consistent / recorded_as_zero / differs）、显著性对比、人工复核编号（见 `crosscheck.py`） |
+| `curation_reviews` / `curation_review_records` | 人工复核结论（问题、结论类型、中文说明、对应的组、结构标记、复核人）；复核 ↔ DrugAge 记录号 |
+| `curation_evidence` | 每条证据：来源（PMC / PMID / MPD_ITP1 / url）、位置、引文、`quote_check`（verified / not_found / source_not_fetched / not_applicable）、`same_paper` |
+| `curation_aliases` | ITP 文件组别代号 → MPD 对照表代号或化合物名称（人工复核） |
 
 ## 扩展点
 - 新数据源：`sources/<name>.py`（fetch + manifest）→ `build.py` 中加载 → `validate.py` 加规则 → 测试。

@@ -21,7 +21,7 @@ from typing import Any
 
 import pandas as pd
 
-from longevity_lab import config, crosscheck, reproduce
+from longevity_lab import config, crosscheck, curation, reproduce
 from longevity_lab.provenance import list_snapshots, read_manifest
 from longevity_lab.sources import itp
 from longevity_lab.validate import CheckResult, match_treatment, validate_itp
@@ -62,7 +62,8 @@ SCHEMAS: dict[str, dict[str, str]] = {
         "avg_definitions": "string", "logrank_p_stratified": "Float64",
         "significance_check": "string", "drugage_max_pct": "Float64",
         "pooled_p90_pct": "Float64", "site_mean_p90_pct": "Float64", "max_check": "string",
-        "max_best_definition": "string", "max_definitions": "string"},
+        "max_best_definition": "string", "max_definitions": "string",
+        "review_ids": "string"},
 }
 
 
@@ -85,6 +86,7 @@ class Lifespan:
     tables: dict[str, pd.DataFrame]
     snapshots: list[dict[str, Any]] = field(default_factory=list)
     results: list[CheckResult] = field(default_factory=list)
+    page_html: str | None = None  # saved MPD project page (for checking review quotes)
 
 
 def load(snapshot_id: str | None = None) -> Lifespan:
@@ -139,20 +141,25 @@ def load(snapshot_id: str | None = None) -> Lifespan:
               "itp_references": references, "itp_reproduction": repro}
     return Lifespan({t: conform(t, df) for t, df in tables.items()},
                     [{"source": itp.SOURCE, "snapshot_id": snap.name,
-                      "manifest_json": json.dumps(manifest, ensure_ascii=False)}], results)
+                      "manifest_json": json.dumps(manifest, ensure_ascii=False)}], results, page)
 
 
-def crosscheck_table(clean_drugage: pd.DataFrame, life: Lifespan
+def crosscheck_table(clean_drugage: pd.DataFrame, life: Lifespan,
+                     cur: curation.Curation | None = None
                      ) -> tuple[pd.DataFrame, list[CheckResult]]:
-    """DrugAge ITP records vs the raw ITP data (empty when ITP was not fetched)."""
+    """DrugAge ITP records vs the raw ITP data (empty when ITP was not fetched). ``cur`` is the
+    manual review layer: reviewed group links, group-code aliases, review ids per record."""
     t = life.tables
     if t["itp_mice"].empty:
         return conform(CROSSCHECK, None), []
+    cur = cur or curation.empty()
     df = crosscheck.compare(clean_drugage, t["itp_mice"], t["itp_treatments"],
-                            t["itp_references"])
+                            t["itp_references"], overrides=cur.overrides, aliases=cur.aliases,
+                            review_ids=cur.review_ids)
     s = crosscheck.summary(df)
     msg = (f"DrugAge ITP records recomputed from raw ITP data: {s['matched']}/{s['records']} "
-           f"matched to a cohort group; average lifespan change consistent (+-"
+           f"matched to a cohort group ({s['matched_by_review']} via manual review); "
+           f"average lifespan change consistent (+-"
            f"{crosscheck.TOLERANCE_PP:g} pp) with the default definition for "
            f"{s['avg_consistent_primary']}, with any published definition for "
            f"{s['avg_consistent_any']}; {s['avg_recorded_as_zero']} non-significant results "
@@ -162,4 +169,17 @@ def crosscheck_table(clean_drugage: pd.DataFrame, life: Lifespan
     bad = df[(df["avg_check"] == "differs") | (df["match_status"] == "no_candidate")]
     res = [CheckResult("crosscheck.drugage_itp", "warning", bad.empty, msg, len(bad),
                        [int(i) for i in bad["record_id"].head(20)])]
+    # items that need a person: not matched, value differs, or name differs - and no review yet
+    todo = df[((~df["match_status"].isin(crosscheck.MATCHED)) | (df["avg_check"] == "differs")
+               | (df["name_check"] == "differs")) & df["review_ids"].isna()]
+    conflicts = df[df["match_status"] == "review_conflict"]
+    res.append(CheckResult(
+        "crosscheck.review_queue", "warning", todo.empty and conflicts.empty,
+        "every unmatched / differing cross-check record has a manual review"
+        if todo.empty and conflicts.empty else
+        f"{len(todo)} cross-check record(s) need a manual review (not matched; value, "
+        f"significance or name differs); {len(conflicts)} review(s) conflict with the "
+        "automatic match",
+        len(todo) + len(conflicts),
+        [int(i) for i in pd.concat([conflicts, todo])["record_id"].head(20)]))
     return conform(CROSSCHECK, df), res

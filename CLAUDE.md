@@ -13,8 +13,8 @@
 ## 命令
 ```bash
 uv sync
-uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp
-uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck
+uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc
+uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck | review
 uv run pytest                 # 全部测试；-m realdata 仅跑真实数据测试
 uv run ruff check src app tests
 uv run streamlit run app/streamlit_app.py
@@ -27,6 +27,7 @@ uv run streamlit run app/streamlit_app.py
 - `annotations.py` — 第二阶段表（PubChem → ChEMBL → Reactome）、视图、按 `derived_from` 溯源链选择快照
 - `sources/itp.py` + `lifespan.py` — ITP 个体寿命（MPD）：白名单下载 xlsx、解析处理对照表；build 时加载为 `itp_*` 表
 - `crosscheck.py` — DrugAge ITP 记录 → ITP 原始数据（按 PubMed→批次→剂量+月龄确定性匹配，8 种文献口径重算）
+- `curation.py` + `curation/drugage_itp_review.toml` — 人工复核层：对照原文的结论、组别代号别名；build 时逐字核对引文（`sources/pmc.py` 用 E-utilities 下载 PMC 全文 / PubMed 摘要），`resolve_to` 让交叉核对得到 `matched_by_review`
 - `survival.py` — Kaplan-Meier / log-rank（无 I/O，已与 lifelines、statsmodels 交叉验证）；`reproduce.py` — 论文发表值（原文照录）vs 重算值
 - `clean.py` — 原始表 → 清洗表（不删行、不推断）
 - `validate.py` — `CheckResult` 规则：error 阻止构建，warning/info 展示给用户
@@ -49,6 +50,7 @@ uv run streamlit run app/streamlit_app.py
 - Streamlit 不会热重载 `src/` 中的模块：修改 `src/` 后需重启 streamlit。
 - 生存分析：退出研究的个体 = 删失，不当作死亡也不丢弃；ITP 论文口径的中位数/P90 排除退出个体（Miller 2011 表 2 注），KM 中位数把它们当作删失——两者都展示并注明。
 - DrugAge 的 `avg_lifespan_change_pct = 0` 且不显著时，常常只表示"不显著"，不是测得 0%（交叉核对 11 条已证实），不要把它当测量值用。
+- 人工复核：每条结论必须附原文引文（`source` = PMC<id> / PMID<id> / MPD_ITP1；外部查询用 `url` + `observed` + 日期）；AI 起草的条目 `reviewer = "ai_drafted"`，只有用户确认后才改为 `user_confirmed`。复核不覆盖不同的自动匹配。PMC 网页有人机验证，不绕过，只用 E-utilities。
 - 复现检查的发表值必须从原文照录并注明表号和 URL；对不上时如实记录，不调参数去"凑"数字。
 - 隐私：不向外部服务发送用户个人信息（NCBI 邮箱为可选的环境变量）。
 - 每个开发任务都要有可独立运行的测试；提交前运行 `ruff` 和 `pytest`。

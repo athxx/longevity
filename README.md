@@ -27,6 +27,8 @@ uv run longevity-lab status [-v]          # 查看快照与数据库状态（-v 
 uv run longevity-lab validate             # 仅验证最新原始快照
 uv run longevity-lab reproduce            # 论文发表值 vs 原始数据重算值（Miller et al. 2011 表 2）
 uv run longevity-lab crosscheck           # DrugAge 中 164 条 ITP 记录 vs 原始数据逐条重算
+uv run longevity-lab fetch-pmc            # 下载人工复核引用的论文原文（PMC 全文 / PubMed 摘要）
+uv run longevity-lab review               # 人工复核结论及每条引文的核对结果
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
 uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
 uv run pytest -m realdata                  # 仅针对本地真实数据的测试
@@ -39,7 +41,7 @@ uv run jupyter lab notebooks/              # 探索性分析
 |---|---|
 | 化合物与研究结果 | 化合物 × 物种汇总；单个化合物的逐条实验结果点图和明细（含剂量、品系、性别、PubMed 链接） |
 | 作用机制（靶点 · 通路） | 化合物的 PubChem 结构与匹配可信度、ChEMBL 已整理的作用机制与靶点、靶点蛋白参与的 Reactome 人类通路；靶点/通路总览（统计关联） |
-| ITP 小鼠生存分析 | ITP 每只小鼠的数据：Kaplan-Meier 生存曲线（95% CI）、中位数与 P90、按实验点分层的 log-rank 检验、原始记录（文件名 + 行号）；Miller 2011 复现检查；DrugAge ↔ ITP 逐条交叉核对。不受顶部筛选影响 |
+| ITP 小鼠生存分析 | ITP 每只小鼠的数据：Kaplan-Meier 生存曲线（95% CI）、中位数与 P90、按实验点分层的 log-rank 检验、原始记录（文件名 + 行号）；Miller 2011 复现检查；DrugAge ↔ ITP 逐条交叉核对；人工复核结论与原文引文。不受顶部筛选影响 |
 | 统计图表 | 平均寿命变化分布（按显著性分层）、各物种记录数、研究最多的化合物；每张图都有数据表视图 |
 | 文献来源 | 当前筛选涉及的全部论文（标题、期刊、年份、DOI、PubMed 链接） |
 | 数据质量与局限性 | 所有自动验证结果 + 解读注意事项 |

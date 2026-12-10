@@ -1,0 +1,527 @@
+# Manual review of DrugAge <-> ITP cross-check items (phase 4b).
+#
+# Every entry is a finding from the ORIGINAL sources, not a new measurement. Rules:
+# * each evidence quote must appear verbatim (after whitespace / dash / quote normalisation) in
+#   the cited text: a PMC full text ("PMC<id>"), a PubMed abstract ("PMID<id>"), or the saved MPD
+#   ITP1 project page ("MPD_ITP1"). `uv run longevity-lab build` checks this automatically
+#   (`curation.quotes`); evidence with source = "url" (e.g. a PubChem lookup) cannot be checked.
+# * reviewer = "ai_drafted" until the user confirms the entry; then "user_confirmed".
+# * resolve_to only links a DrugAge record to an ITP group; DrugAge and the raw data are never
+#   edited.
+#
+# conclusion vocabulary:
+#   drugage_matches_source         DrugAge agrees with the paper; the other source differs
+#   source_internally_inconsistent the paper itself gives two different values / identities
+#   drugage_differs_from_source    DrugAge disagrees with the paper
+#   naming_variant                 same substance, different name
+#   resolved_by_elimination        mapping follows only because no other group fits
+#   undetermined                   public sources do not settle it
+
+# ------------------------------------------------------------------ unmatched records
+
+[[review]]
+id = "R01"
+topic = "dose"
+drugage_record_ids = [2018, 2019]
+question = "Methylene blue dose: DrugAge 27 ppm, MPD 28 ppm."
+conclusion = "source_internally_inconsistent"
+explanation = "论文结果部分写 27 mg/kg 饲料，方法部分写 28 mg/kg（28 ppm）。DrugAge 取了前者，MPD 取了后者，两边都有原文依据。C2009 只有一个亚甲蓝组（MB），所以对应关系可以确定。"
+resolve_to = { cohort = "C2009", group_code = "MB" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC3954939"
+location = "Results, Methylene blue (MB)"
+quote = "Starting at 4 months of age, UM-HET3 mice were fed 27 mg MB per kg diet."
+[[review.evidence]]
+source = "PMC3954939"
+location = "Experimental procedures"
+quote = "Methylene blue (MB) was purchased as methylene blue hydrate (Cat # 66720) from Sigma-Aldrich (St Louis, MO) and mixed at 28 mg kg -1 of diet (28 ppm)"
+
+[[review]]
+id = "R02"
+topic = "start_age"
+drugage_record_ids = [1040, 1041]
+question = "Dimethyl fumarate early start: DrugAge 10 months, MPD / lifespan file 9 months (DMF_9)."
+conclusion = "drugage_matches_source"
+explanation = "论文表 1 写的是 10 个月开始（DMF_early）或 16 个月开始（DMF_16）。DrugAge 与论文一致，MPD 和原始文件写的是 9 个月。C2019 只有这两个富马酸二甲酯组，早开始的一组就是文件中的 DMF_9。"
+resolve_to = { cohort = "C2019", group_code = "DMF_9" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Table 1 legend"
+quote = "dimethyl fumarate (DMF), 120 ppm, 35% ± 17 (6), fed continuously from 10 months (DMF_early) or 16 months (DMF_16)"
+
+[[review]]
+id = "R03"
+topic = "start_age"
+drugage_record_ids = [2961, 2962]
+question = "SG1002 in C2018: DrugAge 16 months, MPD / lifespan file 18 months."
+conclusion = "source_internally_inconsistent"
+explanation = "论文表 1 写 16 个月开始，方法部分写 18 个月开始。DrugAge 取了表 1 的值，MPD 取了方法部分的值。C2018 只有一个 SG1002 组，对应关系可以确定，但开始年龄本身无法从论文确定。"
+resolve_to = { cohort = "C2018", group_code = "SG1002" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Table 1 legend"
+quote = "SG1002 (hydrogen sulfide donor), 240 ppm, could not be measured, fed continuously from 16 months"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Experimental procedures, drugs given cohort 2018 (b)"
+quote = "Mice were fed this diet continuously starting at 18 months of age in C2018 and at 5-9 months of age in C2019."
+
+[[review]]
+id = "R04"
+topic = "start_age"
+drugage_record_ids = [2963, 2964]
+question = "SG1002 in C2019: DrugAge '5-9 months' (a range, not parseable as one age)."
+conclusion = "drugage_matches_source"
+explanation = "论文写的就是 5–9 个月开始（一个范围），DrugAge 照录。C2019 只有一个 SG1002 组（文件中开始年龄记为 6）。"
+resolve_to = { cohort = "C2019", group_code = "SG1002" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Experimental procedures"
+quote = "Mice were fed this diet continuously starting at 18 months of age in C2018 and at 5-9 months of age in C2019."
+
+[[review]]
+id = "R05"
+topic = "schedule"
+drugage_record_ids = [1310, 1311]
+question = "Fisetin 'fed continuously' from 20 months: which of the two fisetin groups?"
+conclusion = "drugage_matches_source"
+explanation = "论文有两种给药方案：连续给药（Fis_On）和 3 天给药、11 天停药循环（Fis_Cyc）。DrugAge 剂量文字写明 fed continuously，对应 Fis_On。"
+resolve_to = { cohort = "C2018", group_code = "Fis_On" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Table 1 legend"
+quote = "Twenty months, fed continuously (Fis_On) or a repeat of 3 days on and 11 days off (Fis_Cyc)"
+
+[[review]]
+id = "R06"
+topic = "schedule"
+drugage_record_ids = [1312, 1313]
+question = "Fisetin 'repeated cycle of 3 days on and 11 days off': which group?"
+conclusion = "drugage_matches_source"
+explanation = "DrugAge 剂量文字写明 3 天给药、11 天停药循环，对应论文中的 Fis_Cyc。"
+resolve_to = { cohort = "C2018", group_code = "Fis_Cyc" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Table 1 legend"
+quote = "Twenty months, fed continuously (Fis_On) or a repeat of 3 days on and 11 days off (Fis_Cyc)"
+
+[[review]]
+id = "R07"
+topic = "schedule"
+drugage_record_ids = [2626, 2627]
+question = "Rapamycin 42 ppm from 20 months (C2015), treatment duration 'unti death': which regime?"
+conclusion = "drugage_matches_source"
+explanation = "论文的三种方案：20 个月起一直给药到死亡、隔月给药、20–23 个月给药 3 个月。DrugAge 用'处理时长'字段区分（原文拼写 'unti death'），这两条对应持续给药组（文件中 rapa_hi_continuous）。"
+resolve_to = { cohort = "C2015", group_code = "rapa_hi_continuous" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC7681050"
+location = "Introduction"
+quote = "in which Rapa is given at 42 ppm from 20 months until death"
+
+[[review]]
+id = "R08"
+topic = "schedule"
+drugage_record_ids = [2628, 2629]
+question = "Rapamycin 42 ppm 'every other month' from 20 months (C2015): which regime?"
+conclusion = "drugage_matches_source"
+explanation = "对应论文中的隔月给药方案（Rapa cycles；文件中 rapa_hi_cycle）。"
+resolve_to = { cohort = "C2015", group_code = "rapa_hi_cycle" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC7681050"
+location = "Introduction"
+quote = "in which Rapa is given for 1-month interval interspersed with drug-free months from 20 months until death"
+
+[[review]]
+id = "R09"
+topic = "schedule"
+drugage_record_ids = [2630, 2631]
+question = "Rapamycin 42 ppm from 20 months for '3 months' (C2015): which regime?"
+conclusion = "drugage_matches_source"
+explanation = "DrugAge 处理时长为 3 个月，对应论文中 20–23 个月给药后停药的方案（Rapa 20-23；文件中 rapa_hi_start_stop）。"
+resolve_to = { cohort = "C2015", group_code = "rapa_hi_start_stop" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC7681050"
+location = "Introduction"
+quote = "in which Rapa is started at 20 months but then terminated at 23 months"
+
+[[review]]
+id = "R10"
+topic = "group_code"
+drugage_record_ids = [3244, 3245]
+question = "TM5441 60 ppm from 11 months: aspirin 60 ppm also started at 11 months in C2014. Which file group?"
+conclusion = "resolved_by_elimination"
+explanation = "论文中 C2014 只有阿司匹林 60 ppm 和 TM5441 60 ppm 是 11 个月开始。文件中这两组的代号是 Asp_60 和 TM，Asp_60 是阿司匹林，所以 TM 就是 TM5441。这是排除法，文件代号本身没有说明。"
+resolve_to = { cohort = "C2014", group_code = "TM" }
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC6516426"
+location = "Results"
+quote = "we evaluated the possible effects of aspirin (at doses of 60 and 200 ppm), inulin (at 600 ppm), and TM5441, an inhibitor of PAI-1, used at 60 ppm. Each of these was given to the mice starting at age 11 months."
+
+[[review]]
+id = "R11"
+topic = "dose"
+drugage_record_ids = [2355, 2356]
+question = "PB125 is a mixture (three ppm amounts); not parseable as one dose."
+conclusion = "drugage_matches_source"
+explanation = "DrugAge 的剂量文字与论文一致（三种植物化合物的混合物）。C2017 只有一个 PB125 组。注意：混合物没有单一的化学结构，后续结构分析应排除或单独处理。"
+resolve_to = { cohort = "C2017", group_code = "PB125" }
+structure_flag = "mixture"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC9741502"
+location = "Experimental procedures"
+quote = "It was mixed with mouse chow at 4.7 ppm carnosol, 9 ppm luteolin, and 0.47 ppm withaferin A. Treatment with the PB125-laced diet started at 5 months of age."
+
+[[review]]
+id = "R12"
+topic = "dose"
+drugage_record_ids = [2516, 2517]
+question = "Protandim: two successive doses (600 then 1200 ppm); not parseable as one dose."
+conclusion = "drugage_matches_source"
+explanation = "论文写明 10 个月起 600 ppm，17 个月起加到 1200 ppm，DrugAge 照录。C2011 只有一个 Protandim 组（Prot）。Protandim 是商品化的植物提取物混合物。"
+resolve_to = { cohort = "C2011", group_code = "Prot" }
+structure_flag = "mixture"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC5013015"
+location = "Experimental procedures"
+quote = "It was mixed with chow at a concentration of 600 mg of Prot per kg of food (600 ppm) and fed to mice beginning at 10 months of age. The dose of Prot was increased from 600 ppm to 1200 ppm when the mice reached 17 months of age."
+
+# ------------------------------------------------------------------ values that differ
+
+[[review]]
+id = "R13"
+topic = "value"
+drugage_record_ids = [628]
+question = "Canagliflozin from 16 months, males: DrugAge +14 %, recomputed from current MPD data +12.6 % (median, pooled)."
+conclusion = "drugage_matches_source"
+explanation = "论文摘要报告中位寿命 +14%，DrugAge 照录。差异在论文与现在公开的原始数据之间（可能是数据修订或统计口径），不是 DrugAge 录错。全文无法通过接口获取，没有进一步核对。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMID38753230"
+location = "Abstract"
+quote = "Cana, started at 16 months, also led to a significant increase (14%, p = 0.004) in males"
+
+[[review]]
+id = "R14"
+topic = "value"
+drugage_record_ids = [2617]
+question = "Rapamycin 42 ppm (C2009), males: DrugAge +23 %, recomputed +21.9 % at best."
+conclusion = "drugage_matches_source"
+explanation = "论文报告雄性中位寿命 +23%，DrugAge 照录；与现在原始数据重算值的差异在论文与数据之间。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC4032600"
+location = "Discussion"
+quote = "Rapamycin at 42 ppm leads to 26% increase in median lifespan in females and 23% in males"
+
+[[review]]
+id = "R15"
+topic = "value"
+drugage_record_ids = [3064]
+question = "Sodium thiosulfate, males: DrugAge -1 %, recomputed +4 % to +5 % (not significant either way)."
+conclusion = "undetermined"
+explanation = "摘要只说其他药物都没有延寿作用，没有给出具体百分比；全文出版商不允许通过接口下载。两边都是'不显著'，只是数值不同，无法判断哪个正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMID38753230"
+location = "Abstract"
+quote = "None of the other tested drugs provided a lifespan benefit in either sex."
+
+# ------------------------------------------------------------------ compound names
+
+[[review]]
+id = "R16"
+topic = "name"
+drugage_record_ids = [29, 30]
+question = "HBX: DrugAge '2-(2-hydroxyphenyl)benzothiazole', MPD '2-(2-Hydroxyphenyl)benzoxazole'."
+conclusion = "source_internally_inconsistent"
+explanation = "论文写的名称是 benzothiazole（含硫），但同一句给出的 CAS 号 835-64-3 在 PubChem 中对应 benzoxazole（含氧，CID 13269）。DrugAge 按名称关联到了 benzothiazole 结构（CID 18874），MPD 写的是 benzoxazole。实际使用的是哪一种，公开资料无法确定。结构相关分析应把这个化合物标为'结构不确定'。"
+structure_flag = "uncertain"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC6413665"
+location = "Experimental procedures"
+quote = "HBX or 2-(2-hydroxyphenyl) benzothiazole was obtained from Sigma Aldrich, Inc., St Louis, MO, USA, product # H50802 , CAS # 835-64-3."
+[[review.evidence]]
+source = "url"
+url = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/835-64-3/property/Title,IUPACName,MolecularFormula/JSON"
+observed = "CAS 835-64-3 -> CID 13269, Title '2-(2-Benzoxazolyl)phenol', IUPAC '2-(1,3-benzoxazol-2-yl)phenol', C13H9NO2 (checked 2026-12-10)"
+
+[[review]]
+id = "R17"
+topic = "name"
+drugage_record_ids = [15, 16]
+question = "DrugAge '16-alpha-hydroxyestradiol' vs paper / MPD '16α-hydroxyestriol'."
+conclusion = "undetermined"
+explanation = "DrugAge 的名称在 PubChem 中是雌三醇（estriol，CID 5756）的同义名，DrugAge 也关联到了 CID 5756。论文的名称 16α-hydroxyestriol 在 PubChem 中查不到。论文指的是不是雌三醇，摘要无法确定，全文不能通过接口获取。"
+structure_flag = "uncertain"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMID38753230"
+location = "Abstract"
+quote = "16α-hydroxyestriol (OH_Est)"
+[[review.evidence]]
+source = "url"
+url = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/16alpha-hydroxyestradiol/property/Title,MolecularFormula/JSON"
+observed = "'16alpha-hydroxyestradiol' -> CID 5756 'Estriol' C18H24O3; '16alpha-hydroxyestriol' and '16-hydroxyestriol' -> no CID found (checked 2026-12-10)"
+
+[[review]]
+id = "R18"
+topic = "name"
+drugage_record_ids = [104, 105]
+question = "DrugAge '4-hydroxyphenyl-N-tert-butylnitrone' vs MPD '4-OH-a-phenyl-N-tert-butyl nitrone'."
+conclusion = "naming_variant"
+explanation = "同一化合物的两种写法（缩写 4-OH-PBN）。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC2695675"
+location = "Abstract"
+quote = "4-OH-α-phenyl-N-tert-butyl nitrone (4-OH-PBN)"
+
+[[review]]
+id = "R19"
+topic = "name"
+drugage_record_ids = [2036, 2037]
+question = "DrugAge 'MIF098 (CD74 antagonist)' vs MPD chemical name."
+conclusion = "naming_variant"
+explanation = "论文给出 MIF098 的化学名，与 MPD 一致，是同一化合物。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC8135004"
+location = "Introduction"
+quote = "MIF098 ((3-(3-hydroxybenzyl)-5-methylbenzo[d]oxazol-2(3H)-one)"
+
+[[review]]
+id = "R20"
+topic = "name"
+drugage_record_ids = [1822, 1823]
+question = "DrugAge 'Leucine' vs MPD 'L-Leucine'."
+conclusion = "naming_variant"
+explanation = "论文写明是 L-亮氨酸（天然的那种立体构型）。DrugAge 省略了 'L-'；做结构匹配时应使用 L-亮氨酸。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC9741502"
+location = "Experimental procedures"
+quote = "L-Leucine was obtained from Chem Impex International. It was combined with mouse chow at a concentration of 40,000 ppm"
+
+[[review]]
+id = "R21"
+topic = "name"
+drugage_record_ids = [1662, 1663]
+question = "DrugAge 'INT-767d (FXR/TGR5 agonist)' vs paper / MPD 'INT-767'."
+conclusion = "naming_variant"
+explanation = "论文称 INT-767；DrugAge 名称末尾的 'd' 与 ITP 文件代号 I767d 相同，应是从代号带过来的。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC6413665"
+location = "Abstract"
+quote = "Three other interventions were also tested: ursolic acid, 2-(2-hydroxyphenyl) benzothiazole (HBX), and INT-767"
+
+[[review]]
+id = "R22"
+topic = "name"
+drugage_record_ids = [2301, 2302]
+question = "DrugAge 'Oxaloacetate' vs paper / MPD 'oxaloacetic acid'."
+conclusion = "naming_variant"
+explanation = "草酰乙酸（酸）与草酰乙酸根（它在体内的离子形式）是同一物质的两种写法。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMID22451473"
+location = "Title"
+quote = "Evaluation of resveratrol, green tea extract, curcumin, oxaloacetic acid, and medium-chain triglyceride oil"
+
+[[review]]
+id = "R23"
+topic = "name"
+drugage_record_ids = [1910, 1911]
+question = "DrugAge 'Medium-chain triglyceride oil' vs MPD 'medium-chain triglyceride'."
+conclusion = "naming_variant"
+explanation = "同一物质；论文标题写作 medium-chain triglyceride oil。它是混合物，没有单一化学结构。"
+structure_flag = "mixture"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMID22451473"
+location = "Title"
+quote = "Evaluation of resveratrol, green tea extract, curcumin, oxaloacetic acid, and medium-chain triglyceride oil"
+
+# ------------------------------------------------------------------ value / significance found
+# after the reviewed links above made these records comparable
+
+[[review]]
+id = "R24"
+topic = "value"
+drugage_record_ids = [2019]
+question = "Methylene blue, females: DrugAge +1 %, recomputed +2.4 % (median, pooled)."
+conclusion = "drugage_matches_source"
+explanation = "论文表 1 合并数据：对照组中位寿命 896 天，亚甲蓝组 902 天，+1%（不显著），DrugAge 照录。现在原始数据中亚甲蓝组仍是 902 天，但对照组是 881 天——差异来自对照组数据（论文发表后数据有修订，或者论文用的对照范围不同），不是 DrugAge 录错。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC3954939"
+location = "Table 1"
+quote = "MB: Females Pooled 896 902 1 0.17"
+[[review.evidence]]
+source = "PMC3954939"
+location = "Results"
+quote = "the effect of MB in female data pooled from the three sites is only a nonsignificant 1% increase in lifespan"
+
+[[review]]
+id = "R25"
+topic = "significance"
+drugage_record_ids = [189]
+question = "Acarbose 400 ppm from 8 months, females: DrugAge 'not significant', stratified log-rank p < 0.05."
+conclusion = "drugage_differs_from_source"
+explanation = "论文表 1 中雌性低剂量组（ACA_lo）中位寿命变化 0%，但 log-rank 检验 p = 0.03（显著）。DrugAge 记为不显著。log-rank 比较的是整条生存曲线，所以中位数不变也可能显著。这一条 DrugAge 与论文不一致。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC6413665"
+location = "Table 1 (Females: group, N, median days, % change, p-value)"
+quote = "ACA_lo 139 887 0% 0.03"
+
+[[review]]
+id = "R26"
+topic = "significance"
+drugage_record_ids = [1908]
+question = "Meclizine, females: DrugAge 'significant' (+3 %), stratified log-rank p >= 0.05."
+conclusion = "drugage_differs_from_source"
+explanation = "论文明确写着美克洛嗪（Mec）没有显著改变雌性寿命，只在雄性中显著延寿。DrugAge 把雌性记录标为显著，与论文不一致。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Results"
+quote = "Neither Asta nor Mec significantly altered the female lifespan"
+
+[[review]]
+id = "R27"
+topic = "significance"
+drugage_record_ids = [2094]
+question = "Mycophenolic acid, females: DrugAge 'significant' (-1 %), stratified log-rank p >= 0.05."
+conclusion = "drugage_differs_from_source"
+explanation = "论文标题就写明霉酚酸（mycophenolic acid）在两种性别中都没有显著影响寿命。DrugAge 把雌性记录标为显著，与论文不一致。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC10828146"
+location = "Title"
+quote = "fisetin, SG1002 (hydrogen sulfide donor), dimethyl fumarate, mycophenolic acid, and 4-phenylbutyrate do not significantly affect lifespan in either sex at the doses and schedules used"
+
+[[review]]
+id = "R28"
+topic = "significance"
+drugage_record_ids = [2517]
+question = "Protandim, females: DrugAge 'significant' (+3 %), stratified log-rank p = 0.29."
+conclusion = "drugage_differs_from_source"
+explanation = "论文写明 Protandim 对雌性的中位寿命和最大寿命都没有显著影响（合并数据和每个实验点都是如此），只在雄性中有效。DrugAge 把雌性记录标为显著，与论文不一致。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PMC5013015"
+location = "Results"
+quote = "There were no significant effects of Prot on median or maximal survival of females in the pooled data"
+
+# ------------------------------------------------------------------ group-code aliases
+# Lifespan-file group codes that are not written as in the MPD treatment table.
+
+[[alias]]
+id = "A01"
+cohort = "C2004"
+file_group_codes = ["Aspirin"]
+mpd_group_code = "Asp"
+compound_name = "aspirin"
+reviewer = "ai_drafted"
+[[alias.evidence]]
+source = "MPD_ITP1"
+quote = "aspirin (Asp) C2004 21 ppm 4 mo"
+
+[[alias]]
+id = "A02"
+cohort = "C2010"
+file_group_codes = ["ND_lo", "ND_mid", "ND_hi"]
+mpd_group_code = "NDGA"
+compound_name = "nordihydroguaiaretic acid"
+reviewer = "ai_drafted"
+[[alias.evidence]]
+source = "MPD_ITP1"
+quote = "nordihydroguaiaretic acid (NDGA) C2010 800 (lo), 2500 (mid), and 5000 (hi) ppm 6 mo"
+
+[[alias]]
+id = "A03"
+cohort = "C2014"
+file_group_codes = ["TM"]
+mpd_group_code = "TM5441"
+compound_name = "TM5441"
+reviewer = "ai_drafted"
+note = "by elimination, see R10"
+[[alias.evidence]]
+source = "MPD_ITP1"
+quote = "TM5441 (TM5441) C2014 60 ppm 11 mo"
+
+[[alias]]
+id = "A04"
+cohort = "C2015"
+file_group_codes = ["rapa_hi_continuous", "rapa_hi_cycle", "rapa_hi_start_stop"]
+mpd_group_code = "Rapa"
+compound_name = "rapamycin"
+reviewer = "ai_drafted"
+[[alias.evidence]]
+source = "MPD_ITP1"
+quote = "rapamycin (Rapa) C2015 42 ppm 20 mo (continuous); 20 mo but every other (cycle); 20 thru 23 mo (start_stop)"
+
+[[alias]]
+id = "A05"
+cohort = "C2019"
+file_group_codes = ["Mec"]
+compound_name = "meclizine"
+reviewer = "ai_drafted"
+note = "meclizine has no row in the MPD treatment table; name from the paper"
+[[alias.evidence]]
+source = "PMC10828146"
+quote = "Meclizine (Mec), 800 ppm, 68% ± 6 (9), fed continuously from 12 months"
+
+[[alias]]
+id = "A06"
+cohort = "C2020"
+file_group_codes = ["OH-EST"]
+mpd_group_code = "OH-Est"
+compound_name = "16-a-hydroxyestriol"
+reviewer = "ai_drafted"
+note = "file code differs from the MPD table only in letter case"
+[[alias.evidence]]
+source = "MPD_ITP1"
+quote = "16-a-hydroxyestriol (OH-Est) C2020 5 ppm 12 mo"

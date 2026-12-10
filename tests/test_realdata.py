@@ -108,12 +108,37 @@ def test_drugage_itp_crosscheck(real_itp):
     * record 2608 (rapamycin from 20 months, males; Harrison 2009, PMID 19587680): DrugAge 9 %
       = the paper's mean of site mean-lifespan gains (5/8/15 %), reproduced only when counting
       mice alive at the 600-day start.
-    * methylene blue: DrugAge 27 ppm, MPD 28 ppm -> no candidate group.
+    * methylene blue: DrugAge 27 ppm, MPD 28 ppm -> no automatic candidate; the paper itself
+      gives both (review R01) -> linked to C2009:MB by the review.
     """
     df = real_itp.execute("SELECT * FROM drugage_itp_crosscheck").df().set_index("record_id")
     assert len(df) == 164 and (df["match_status"] == "matched").sum() >= 130
     r = df.loc[2608]
     assert r["avg_check"] == "consistent" and "mean, site_mean, alive at start" in \
         r["avg_best_definition"]
-    assert set(df.loc[[2018, 2019], "match_status"]) == {"no_candidate"}
+    mb = df.loc[[2018, 2019]]
+    assert set(mb["match_status"]) == {"matched_by_review"}
+    assert set(mb["group_code"]) == {"MB"} and all("no_candidate" in n for n in mb["match_note"])
     assert (df["avg_check"] == "recorded_as_zero").sum() >= 5
+
+
+def test_manual_review_quotes_verified(real_itp):
+    """Every quote in curation/drugage_itp_review.toml is found verbatim in the saved PMC /
+    PubMed / MPD text, every reviewed record is linked, and no review contradicts an
+    automatic match."""
+    ev = real_itp.execute("SELECT * FROM curation_evidence").df()
+    if ev.empty or (ev["quote_check"] == "source_not_fetched").any():
+        pytest.skip("PMC snapshot not fetched (run `longevity-lab fetch-pmc`)")
+    assert (ev["quote_check"] == "not_found").sum() == 0
+    assert set(ev["quote_check"]) <= {"verified", "not_applicable"}
+    cc = real_itp.execute("SELECT * FROM drugage_itp_crosscheck").df().set_index("record_id")
+    assert (cc["match_status"] == "review_conflict").sum() == 0
+    assert (cc["match_status"] == "matched_by_review").sum() == 22
+    # TM5441: file code TM resolved through the reviewed alias A03 (and confirmed by R10)
+    assert cc.loc[3244, "group_code"] == "TM" and "R10" in cc.loc[3244, "match_note"]
+    # DrugAge significance differs from the paper (R26: "Neither Asta nor Mec significantly
+    # altered the female lifespan")
+    assert cc.loc[1908, "significance_check"] == "disagrees" and cc.loc[1908, "review_ids"] == "R26"
+    q = {r.check_id: r for r in real_itp.execute(
+        "SELECT check_id, passed FROM validation_results").df().itertuples()}
+    assert q["crosscheck.review_queue"].passed and q["curation.quotes"].passed
