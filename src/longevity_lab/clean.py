@@ -12,6 +12,8 @@ Rules (all non-destructive; the raw table is kept verbatim alongside the clean o
 * Dosage, age at initiation and treatment duration stay as free text: units are heterogeneous
   (mM, %, mg/kg, ppm ...) and converting them would require assumptions we do not make.
 * Rows are never deleted or deduplicated here; duplicates are flagged by validation.
+* JSON-feed snapshots add ``drugage_id`` (DrugAge's own record id), ``drugage_pubchem_cid``
+  (the PubChem CID DrugAge assigns to the compound), ``control_average``, ``pvalue``, ``notes``.
 """
 
 from __future__ import annotations
@@ -87,5 +89,18 @@ def clean_drugage(raw: pd.DataFrame, snapshot_id: str) -> pd.DataFrame:
     out["pubmed_url"] = (
         "https://pubmed.ncbi.nlm.nih.gov/" + out["pubmed_id"].astype("string") + "/"
     )
+    # Fields only present in the JSON feed (NULL for CSV snapshots). Kept as published text,
+    # except IDs which are parsed to integers (validation reports any that fail to parse).
+    def opt(col: str) -> pd.Series:
+        if col in raw:
+            return _blank_to_na(raw[col])
+        return pd.Series(pd.NA, index=raw.index, dtype="string")
+
+    out["drugage_id"] = pd.to_numeric(opt("drugage_id"), errors="coerce").astype("Int64")
+    out["drugage_pubchem_cid"] = pd.to_numeric(opt("pubchem_cid"), errors="coerce").astype(
+        "Int64")
+    out["control_average"] = opt("control_average")  # control-group lifespan, unit not given
+    out["pvalue"] = opt("pvalue")
+    out["notes"] = opt("notes")
     out["snapshot_id"] = snapshot_id
     return out.reset_index(drop=True)

@@ -160,3 +160,35 @@ def compound_dotplot(records: pd.DataFrame, mode: str = "light") -> alt.Chart:
         color=p["rule"], strokeDash=[4, 3]).encode(x="x:Q")
     n_species = max(1, d["species"].nunique())
     return (zero + dots).properties(height=max(140, 60 * n_species))
+
+
+def target_bar(df: pd.DataFrame, mode: str = "light") -> alt.Chart:
+    """Compounds per target, split into 'has >= 1 significant lifespan increase' vs not."""
+    p = _p(mode)
+    d = df.assign(n_other=df["n_compounds"] - df["n_compounds_sig_increase"])
+    long = d.melt(id_vars=["target_name", "n_compounds"],
+                  value_vars=["n_compounds_sig_increase", "n_other"],
+                  var_name="group", value_name="n")
+    labels = {"n_compounds_sig_increase": "有显著延长记录", "n_other": "无显著延长记录"}
+    long["group_label"] = long["group"].map(labels)
+    long["group_order"] = long["group"].map({"n_compounds_sig_increase": 0, "n_other": 1})
+    return (
+        alt.Chart(long)
+        .mark_bar(stroke=p["surface"], strokeWidth=2, size=14)
+        .encode(
+            x=alt.X("n:Q", title="DrugAge 化合物数", stack="zero",
+                    axis=alt.Axis(format="d", tickMinStep=1)),
+            y=alt.Y("target_name:N", title=None, axis=_CAT_AXIS,
+                    sort=alt.EncodingSortField("n_compounds", order="descending")),
+            color=alt.Color("group_label:N", title=None,
+                            scale=alt.Scale(domain=list(labels.values()),
+                                            range=p["series"][:2]),
+                            legend=alt.Legend(orient="top", symbolSize=110)),
+            order=alt.Order("group_order:Q"),
+            tooltip=[alt.Tooltip("target_name:N", title="靶点"),
+                     alt.Tooltip("group_label:N", title="分组"),
+                     alt.Tooltip("n:Q", title="化合物数"),
+                     alt.Tooltip("n_compounds:Q", title="合计")],
+        )
+        .properties(height=max(120, 26 * df["target_name"].nunique()))
+    )

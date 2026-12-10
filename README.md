@@ -12,6 +12,9 @@
 uv sync                                   # 安装依赖（含开发依赖）
 uv run longevity-lab fetch-drugage        # 下载 DrugAge → data/raw/drugage/<快照ID>/
 uv run longevity-lab fetch-pubmed         # 获取被引文献的书目信息（NCBI E-utilities）
+uv run longevity-lab fetch-pubchem        # 第二阶段：化合物名 → PubChem 结构（约 5–10 分钟）
+uv run longevity-lab fetch-chembl         # → ChEMBL 已整理的作用机制与靶点
+uv run longevity-lab fetch-reactome       # → Reactome 人类通路
 uv run longevity-lab build                # 验证 + 清洗 + 构建 data/processed/longevity_lab.duckdb
 uv run streamlit run app/streamlit_app.py # 打开 http://localhost:8501
 ```
@@ -32,6 +35,7 @@ uv run jupyter lab notebooks/              # 探索性分析
 | 标签页 | 内容 |
 |---|---|
 | 化合物与研究结果 | 化合物 × 物种汇总；单个化合物的逐条实验结果点图和明细（含剂量、品系、性别、PubMed 链接） |
+| 作用机制（靶点 · 通路） | 化合物的 PubChem 结构与匹配可信度、ChEMBL 已整理的作用机制与靶点、靶点蛋白参与的 Reactome 人类通路；靶点/通路总览（统计关联） |
 | 统计图表 | 平均寿命变化分布（按显著性分层）、各物种记录数、研究最多的化合物；每张图都有数据表视图 |
 | 文献来源 | 当前筛选涉及的全部论文（标题、期刊、年份、DOI、PubMed 链接） |
 | 数据质量与局限性 | 所有自动验证结果 + 解读注意事项 |
@@ -45,7 +49,7 @@ uv run jupyter lab notebooks/              # 探索性分析
 - 数据库中 `drugage_raw` 原样保存 CSV（全文本），`drugage` 为清洗后的类型化表，两者通过 `record_id`（原始 CSV 行号，从 1 开始）关联。
 - `data/` 不进入 git；任何人都可以用上面的命令重新生成。
 
-**当前已知情况（2026-12-10 下载时）：** DrugAge 官网公告 Build 6（2026-11-15，3,441 条），但官方 `dataset.zip` 内的版本说明为 **Build 5（2024-11-29）**，CSV 共 3,423 行。平台使用实际下载到的数据，并在界面和验证报告中明确提示这一差异。
+**DrugAge 版本（2026-12-10）：** 官网公告 Build 6（2026-11-15，3,441 条），但官方 `dataset.zip` 仍是 **Build 5（2024-11-29，3,423 行）**。因此 `fetch-drugage` 同时下载官方 CSV 包和网站检索表背后的 JSON 接口（`/drugs/data/data_drugage.php`，3,441 条，**未公开文档**），`build` 优先使用 JSON，并在“数据质量与局限性”页列出两者的逐条差异（新增 18 条；57 组记录被修订；无删除）。详见 [docs/data_sources.md](docs/data_sources.md)。
 
 ## 引用与许可
 
@@ -54,10 +58,19 @@ DrugAge 及 HAGR 数据采用 [CC BY 3.0](https://creativecommons.org/licenses/b
 - Barardo, D., et al. (2017) "The DrugAge database of ageing-related drugs." *Aging Cell* 16(3):594-597.
 - de Magalhaes, J. P., et al. (2024) "Human Ageing Genomic Resources: updates on key databases in ageing research." *Nucleic Acids Research* 52(D1):D900-D908.
 
+第二阶段数据源（各自的许可与引用也写入了 manifest）：
+
+| 来源 | 许可 | 引用 |
+|---|---|---|
+| PubChem | NCBI 政策：美国政府创建的信息属公共领域；部分由提交者提供的数据可能另有条款（<https://www.ncbi.nlm.nih.gov/home/about/policies/>） | Kim S, et al. PubChem 2025 update. *Nucleic Acids Res.* 2025;53(D1):D1516-D1525. PMID 39558165 |
+| ChEMBL | CC BY-SA 3.0 | Zdrazil B, et al. The ChEMBL Database in 2023. *Nucleic Acids Res.* 2024;52(D1):D1180-D1192. PMID 37933841 |
+| Reactome | 数据为 CC0 | Milacic M, et al. The Reactome Pathway Knowledgebase 2024. *Nucleic Acids Res.* 2024;52(D1):D672-D678. PMID 37941124 |
+
 文献书目信息来自 NCBI PubMed E-utilities。默认不发送任何邮箱；如需更高请求速率，可自行设置 `NCBI_EMAIL` / `NCBI_API_KEY` 环境变量。
 
 ## 文档
 
+- [docs/glossary.md](docs/glossary.md) — **名词解释**（DNA、蛋白质、靶点、通路、mTOR、p 值、各种 ID……）
 - [docs/architecture.md](docs/architecture.md) — 架构、数据流、表结构
 - [docs/data_sources.md](docs/data_sources.md) — DrugAge 字段字典与生物学背景（中文讲解）
 - [docs/validation.md](docs/validation.md) — 验证规则与当前数据质量结论

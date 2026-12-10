@@ -54,11 +54,13 @@ def search_records(
 ) -> pd.DataFrame:
     where, params = _filters(text, species, significance, itp_only)
     return con.execute(f"""
-        SELECT d.record_id, d.compound_name, d.species, d.strain, d.gender, d.dosage,
+        SELECT d.record_id, d.drugage_id, d.compound_name, d.species, d.strain, d.gender,
+               d.dosage,
                d.age_at_initiation, d.treatment_duration,
                d.avg_lifespan_change_pct, d.avg_lifespan_significance,
                d.max_lifespan_change_pct, d.max_lifespan_significance,
                d.weight_change_pct, d.weight_change_significance, d.is_itp,
+               d.control_average, d.pvalue, d.notes,
                d.pubmed_id, d.pubmed_url, p.title AS paper_title, p.pub_year, p.journal
         FROM drugage d LEFT JOIN pubmed_articles p USING (pubmed_id)
         WHERE {where}
@@ -139,3 +141,133 @@ def snapshots(con) -> list[dict[str, Any]]:
 def build_info(con) -> dict[str, Any]:
     df = con.execute("SELECT * FROM build_info").df()
     return df.iloc[0].to_dict()
+
+
+# ------------------------------------------------------------------ phase 2: mechanisms ------
+def annotation_coverage(con) -> dict[str, int]:
+    row = con.execute("""
+        SELECT (SELECT count(DISTINCT compound_key) FROM drugage),
+               (SELECT count(*) FROM compound_identifiers),
+               (SELECT count(*) FROM compound_identifiers WHERE match_status = 'unique'),
+               (SELECT count(DISTINCT compound_key) FROM compound_chembl),
+               (SELECT count(DISTINCT compound_key) FROM compound_mechanisms),
+               (SELECT count(DISTINCT target_chembl_id) FROM compound_mechanisms),
+               (SELECT count(DISTINCT compound_key) FROM compound_pathways),
+               (SELECT count(DISTINCT reactome_id) FROM compound_pathways)
+    """).fetchone()
+    keys = ["compounds", "queried", "pubchem_unique", "in_chembl", "with_mechanism",
+            "targets", "with_pathway", "pathways"]
+    return dict(zip(keys, row, strict=True))
+
+
+def compound_identity(con, compound_name: str) -> dict | None:
+    df = con.execute("""
+        SELECT ci.*, cc.molecule_chembl_id, cc.parent_chembl_id, cc.match_method,
+               cc.pubchem_structure_mismatch, cm.chembl_pref_name, cm.max_phase
+        FROM compound_identifiers ci
+        LEFT JOIN compound_chembl cc USING (compound_key)
+        LEFT JOIN (SELECT * FROM chembl_molecules
+                   QUALIFY row_number() OVER (PARTITION BY molecule_chembl_id) = 1) cm
+               ON cm.molecule_chembl_id = cc.parent_chembl_id
+        WHERE ci.compound_key = ?
+        LIMIT 1""", [normalize_name(compound_name)]).df()
+    return None if df.empty else df.iloc[0].to_dict()
+
+
+def compound_mechanisms(con, compound_name: str) -> pd.DataFrame:
+    df = con.execute("""
+        SELECT m.mechanism_of_action, m.action_type, m.target_name, m.target_type,
+               m.target_organism, m.direct_interaction, m.target_chembl_id,
+               string_agg(DISTINCT tc.accession, ', ' ORDER BY tc.accession) AS uniprot,
+               any_value(m.mechanism_refs) AS mechanism_refs
+        FROM compound_mechanisms m
+        LEFT JOIN target_components tc USING (target_chembl_id)
+        WHERE m.compound_key = ?
+        GROUP BY ALL ORDER BY m.target_name""", [normalize_name(compound_name)]).df()
+    df["target_name"] = df["target_name"].fillna("（无特定靶点）")
+    df["references"] = df["mechanism_refs"].map(
+        lambda s: "; ".join(f"{r['type']}: {r['id']}" for r in json.loads(s)) if s else None)
+    df["chembl_target_url"] = ("https://www.ebi.ac.uk/chembl/explore/target/"
+                               + df["target_chembl_id"])  # NULL when there is no target
+    return df.drop(columns="mechanism_refs")
+
+
+def compound_pathways(con, compound_name: str) -> pd.DataFrame:
+    return con.execute("""
+        SELECT pathway_name, top_level_pathways, reactome_id, reactome_url,
+               string_agg(DISTINCT accession, ', ' ORDER BY accession) AS via_proteins,
+               string_agg(DISTINCT target_name, '; ' ORDER BY target_name) AS via_targets
+        FROM compound_pathways WHERE compound_key = ?
+        GROUP BY ALL ORDER BY top_level_pathways, pathway_name""",
+                       [normalize_name(compound_name)]).df()
+
+
+def _outcome_cte(species: Sequence[str] | None) -> tuple[str, list[Any]]:
+    """Per compound: DrugAge outcome counts (optionally restricted to species)."""
+    where, params = _filters(None, species, None, False)
+    return f"""outcome AS (
+        SELECT d.compound_key,
+               count(*) AS n_records,
+               bool_or(d.avg_lifespan_significance = 'significant'
+                       AND d.avg_lifespan_change_pct > 0) AS any_sig_increase,
+               bool_or(d.avg_lifespan_significance = 'significant'
+                       AND d.avg_lifespan_change_pct < 0) AS any_sig_decrease
+        FROM drugage d WHERE {where} GROUP BY d.compound_key)""", params
+
+
+def target_overview(con, species: Sequence[str] | None = None) -> pd.DataFrame:
+    """Statistical association, not causation: targets of DrugAge compounds (curated ChEMBL
+    mechanisms), with how many of those compounds have >= 1 significant lifespan change."""
+    cte, params = _outcome_cte(species)
+    return con.execute(f"""
+        WITH {cte}, ct AS (SELECT DISTINCT compound_key, target_chembl_id, target_name,
+                                    target_type, target_organism FROM compound_mechanisms
+                           WHERE target_chembl_id IS NOT NULL)
+        SELECT ct.target_name, ct.target_type, ct.target_organism, ct.target_chembl_id,
+               count(*) AS n_compounds,
+               count(*) FILTER (WHERE o.any_sig_increase) AS n_compounds_sig_increase,
+               count(*) FILTER (WHERE o.any_sig_decrease) AS n_compounds_sig_decrease,
+               sum(o.n_records) AS n_records,
+               string_agg(any_value_name, '; ' ORDER BY any_value_name) AS compounds
+        FROM ct JOIN outcome o USING (compound_key)
+        JOIN (SELECT compound_key, any_value(compound_name) AS any_value_name FROM drugage
+              GROUP BY compound_key) n USING (compound_key)
+        GROUP BY ALL ORDER BY n_compounds DESC, n_compounds_sig_increase DESC, target_name
+    """, params).df()
+
+
+def pathway_overview(con, species: Sequence[str] | None = None) -> pd.DataFrame:
+    cte, params = _outcome_cte(species)
+    return con.execute(f"""
+        WITH {cte}, cp AS (SELECT DISTINCT compound_key, reactome_id, pathway_name,
+                                    top_level_pathways FROM compound_pathways)
+        SELECT cp.pathway_name, cp.top_level_pathways, cp.reactome_id,
+               count(*) AS n_compounds,
+               count(*) FILTER (WHERE o.any_sig_increase) AS n_compounds_sig_increase,
+               count(*) FILTER (WHERE o.any_sig_decrease) AS n_compounds_sig_decrease
+        FROM cp JOIN outcome o USING (compound_key)
+        GROUP BY ALL ORDER BY n_compounds DESC, n_compounds_sig_increase DESC, pathway_name
+    """, params).df()
+
+
+def targetless_mechanisms(con) -> pd.DataFrame:
+    """Curated mechanisms without a molecular target (e.g. 'Supplement', 'Unknown')."""
+    return con.execute("""
+        SELECT mechanism_of_action, count(DISTINCT compound_key) AS n_compounds,
+               string_agg(DISTINCT n.compound_name, '; ' ORDER BY n.compound_name) AS compounds
+        FROM compound_mechanisms m
+        JOIN (SELECT compound_key, any_value(compound_name) AS compound_name FROM drugage
+              GROUP BY compound_key) n USING (compound_key)
+        WHERE target_chembl_id IS NULL
+        GROUP BY mechanism_of_action ORDER BY n_compounds DESC, mechanism_of_action""").df()
+
+
+def release_diff(con) -> pd.DataFrame:
+    df = con.execute("""
+        SELECT change_type, side, record_id, drugage_id, compound_name, species, pubmed_id,
+               strain, dosage, gender, avg_lifespan_change_percent, avg_lifespan_significance,
+               max_lifespan_change_percent, ITP
+        FROM drugage_release_diff
+        ORDER BY compound_name, species, pubmed_id, side, record_id""").df()
+    df["group_key"] = df["compound_name"] + "|" + df["species"] + "|" + df["pubmed_id"]
+    return df

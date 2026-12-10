@@ -15,7 +15,11 @@ from longevity_lab import __version__
 from longevity_lab.provenance import utc_now
 
 USER_AGENT = f"longevity-lab/{__version__} (local research tool)"
-RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+RETRY_STATUSES = frozenset({429})  # plus every 5xx (incl. Cloudflare 520-526)
+
+
+def _retryable(status: int) -> bool:
+    return status in RETRY_STATUSES or 500 <= status < 600
 
 
 def polite_session() -> requests.Session:
@@ -48,7 +52,7 @@ class Client:
             except requests.RequestException as e:
                 last_err = f"{type(e).__name__}: {e}"
                 r = None
-            if r is not None and r.status_code not in RETRY_STATUSES:
+            if r is not None and not _retryable(r.status_code):
                 return {"request": {"method": method, "url": url, "params": params, "data": data},
                         "status": r.status_code, "body": r.text,
                         "fetched_at_utc": utc_now().isoformat(), "error": None}

@@ -7,6 +7,7 @@ from https://genomics.senescence.info/legal.html (checked 2026-12-10).
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import zipfile
@@ -14,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import requests
 
 from longevity_lab import __version__
@@ -69,6 +71,23 @@ EXPECTED_COLUMNS = (
     "ITP",
     "pubmed_id",
 )
+
+# JSON feed behind the DrugAge website's search table. NOT a documented download: it was found
+# by the user (2026-12-10) because dataset.zip still ships Build 5 while the site serves Build 6.
+JSON_URL = "https://genomics.senescence.info/drugs/data/data_drugage.php"
+JSON_NAME = "data.json"
+MAX_JSON_BYTES = 100 * 1024 * 1024
+# JSON key -> raw-table column. The 15 CSV columns keep their CSV names ('sex' -> 'gender').
+JSON_CORE_MAP = {c: c for c in EXPECTED_COLUMNS if c != "gender"} | {"sex": "gender"}
+JSON_EXTRA_MAP = {
+    "id": "drugage_id", "pubchem_cid": "pubchem_cid", "iupac_name": "iupac_name",
+    "synonyms": "synonyms", "notes": "notes", "control_average": "control_average",
+    "pvalue": "pvalue", "significance": "significance_summary", "symbol_hugo": "symbol_hugo",
+    "title": "paper_title", "journal": "paper_journal", "author": "paper_author",
+    "year": "paper_year", "volume": "paper_volume", "issue": "paper_issue",
+    "pages": "paper_pages",
+}
+JSON_KEYS = frozenset(JSON_CORE_MAP) | frozenset(JSON_EXTRA_MAP)
 
 USER_AGENT = f"longevity-lab/{__version__} (local research tool)"
 
@@ -203,6 +222,24 @@ def fetch(dest_root: Path, session: requests.Session | None = None, timeout: int
         except requests.RequestException as e:  # best effort; recorded, not fatal
             site = {"error": f"{type(e).__name__}: {e}"}
 
+        json_feed: dict[str, Any] = {"url": JSON_URL, "documented": False,
+                                     "note": "JSON feed used by the DrugAge website search table"}
+        try:
+            jr = session.get(JSON_URL, timeout=timeout)
+            jr.raise_for_status()
+            if len(jr.content) > MAX_JSON_BYTES:
+                raise ArchiveError(f"JSON feed too large: {len(jr.content)} bytes")
+            doc = jr.json()  # must parse; content is stored verbatim below
+            (partial / JSON_NAME).write_bytes(jr.content)
+            json_feed |= {
+                "status": jr.status_code, "fetched_at_utc": utc_now().isoformat(),
+                "content_type": jr.headers.get("Content-Type"),
+                "last_modified": jr.headers.get("Last-Modified"),
+                "i_total_records": doc.get("iTotalRecords"), "n_rows": len(doc.get("data", [])),
+            }
+        except (requests.RequestException, ValueError) as e:  # recorded; build falls back to CSV
+            json_feed["error"] = f"{type(e).__name__}: {e}"
+
         manifest = {
             "source": SOURCE,
             "source_name": "DrugAge (Human Ageing Genomic Resources)",
@@ -217,7 +254,9 @@ def fetch(dest_root: Path, session: requests.Session | None = None, timeout: int
                 "content_length": resp.headers.get("Content-Length"),
                 "content_type": resp.headers.get("Content-Type"),
             },
-            "files": [file_record(p) for p in [zip_path, *extracted]],
+            "files": [file_record(p) for p in [zip_path, *extracted, partial / JSON_NAME]
+                      if p.is_file()],
+            "json_feed": json_feed,
             "bundled_release": bundled,
             "site_announced_release": site,
             "license": LICENSE,
@@ -232,3 +271,35 @@ def fetch(dest_root: Path, session: requests.Session | None = None, timeout: int
         shutil.rmtree(partial, ignore_errors=True)
         raise
     return final_dir
+
+
+# --------------------------------------------------------------------------------------------
+# Raw table loading (JSON feed preferred, CSV fallback)
+# --------------------------------------------------------------------------------------------
+
+
+def load_json_doc(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def json_to_raw(doc: dict[str, Any]) -> pd.DataFrame:
+    """Tabular rendering of the JSON feed: one row per item, in feed order, every value as text
+    (JSON null -> ''), the 15 CSV columns first under their CSV names, then the extra fields.
+    The verbatim source remains data.json in the snapshot."""
+    cmap = JSON_CORE_MAP | JSON_EXTRA_MAP
+    rows = [{cmap.get(k, k): "" if v is None else str(v) for k, v in item.items()}
+            for item in doc.get("data", [])]
+    cols = [*EXPECTED_COLUMNS, *JSON_EXTRA_MAP.values()]
+    df = pd.DataFrame(rows)
+    extra = [c for c in df.columns if c not in cols]
+    return df.reindex(columns=[*cols, *extra]).fillna("").astype(str)
+
+
+def load_raw(snapshot_dir: Path) -> tuple[pd.DataFrame, str]:
+    """Return (raw table, format). Prefers the JSON feed when the snapshot has one."""
+    from longevity_lab.clean import load_raw_csv
+
+    jp = snapshot_dir / JSON_NAME
+    if jp.is_file():
+        return json_to_raw(load_json_doc(jp)), "json"
+    return load_raw_csv(snapshot_dir / CSV_NAME), "csv"

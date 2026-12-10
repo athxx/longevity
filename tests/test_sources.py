@@ -9,6 +9,7 @@ from conftest import (
     csv_bytes,
     default_rows,
     esummary_doc,
+    json_doc,
     zip_bytes,
 )
 
@@ -64,17 +65,22 @@ def test_safe_extract_requires_csv(tmp_path):
 def test_fetch_writes_snapshot_and_manifest(tmp_path):
     data = zip_bytes({"drugage.csv": csv_bytes(default_rows()),
                       "release.html": RELEASE_HTML.encode()})
+    feed = json.dumps(json_doc(default_rows())).encode()
     s = FakeSession({
         drugage.DATASET_URL: FakeResponse(data, headers={"Last-Modified": "Sun, 23 Mar 2025"}),
         drugage.HOMEPAGE_URL: FakeResponse(HOMEPAGE_HTML.encode()),
+        drugage.JSON_URL: FakeResponse(feed, headers={"Content-Type": "text/html"}),
     })
     snap = drugage.fetch(tmp_path, session=s)
     m = read_manifest(snap)
+    assert m["json_feed"]["n_rows"] == 4 and m["json_feed"]["documented"] is False
+    assert (snap / "data.json").read_bytes() == feed  # stored verbatim
     assert m["bundled_release"]["build"] == 5
     assert m["site_announced_release"]["build"] == 6
     assert m["http"]["last_modified"] == "Sun, 23 Mar 2025"
     assert m["license"].startswith("Creative Commons Attribution 3.0")
-    assert {f["name"] for f in m["files"]} == {"dataset.zip", "drugage.csv", "release.html"}
+    assert {f["name"] for f in m["files"]} == {"dataset.zip", "drugage.csv", "release.html",
+                                               "data.json"}
     assert verify_checksums(snap, m) == []
     assert not list(tmp_path.glob(".partial-*"))
 
@@ -89,8 +95,11 @@ def test_fetch_cleans_up_on_failure(tmp_path):
 def test_checksum_detects_tampering(tmp_path):
     data = zip_bytes({"drugage.csv": b"a,b\n1,2\n"})
     s = FakeSession({drugage.DATASET_URL: FakeResponse(data),
-                     drugage.HOMEPAGE_URL: FakeResponse(b"")})
+                     drugage.HOMEPAGE_URL: FakeResponse(b""),
+                     drugage.JSON_URL: FakeResponse(b"busy", status=503)})
     snap = drugage.fetch(tmp_path, session=s)
+    assert "503" in read_manifest(snap)["json_feed"]["error"]  # recorded, not fatal
+    assert not (snap / "data.json").exists()
     (snap / "drugage.csv").write_text("tampered")
     assert verify_checksums(snap, read_manifest(snap)) == ["checksum mismatch for drugage.csv"]
 

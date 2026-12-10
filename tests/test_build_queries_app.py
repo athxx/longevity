@@ -23,8 +23,13 @@ def test_build_tables_and_provenance(built):
     assert built.n_records == 4 and built.pubmed_snapshot == "20260101T000100Z"
     con = duckdb.connect(str(built.db_path), read_only=True)
     tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+    from longevity_lab.annotations import SCHEMAS, VIEWS
+
     assert tables == {"drugage", "drugage_raw", "pubmed_articles", "dataset_snapshots",
-                      "validation_results", "build_info"}
+                      "validation_results", "build_info", "drugage_release_diff", *SCHEMAS,
+                      *VIEWS}
+    # phase-2 tables exist but are empty when PubChem/ChEMBL/Reactome were not fetched
+    assert con.execute("SELECT count(*) FROM compound_pathways").fetchone()[0] == 0
     # raw table is verbatim (whitespace kept), clean table stripped, joined by record_id
     raw_name, clean_name = con.execute("""SELECT r.compound_name, d.compound_name
         FROM drugage_raw r JOIN drugage d USING (record_id) WHERE record_id = 4""").fetchone()

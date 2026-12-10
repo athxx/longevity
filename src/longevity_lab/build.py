@@ -1,12 +1,16 @@
 """Build the local DuckDB database from immutable raw snapshots.
 
 Tables:
-* ``drugage_raw``        - the CSV verbatim (all VARCHAR) + record_id
+* ``drugage_raw``        - the source rows as text + record_id (JSON feed preferred; see
+                           sources/drugage.py), ``drugage_release_diff`` - CSV bundle vs JSON
 * ``drugage``            - cleaned, typed records (see clean.py)
 * ``pubmed_articles``    - bibliographic metadata for cited PubMed IDs (if fetched)
 * ``dataset_snapshots``  - one row per source snapshot used, with its full manifest JSON
 * ``validation_results`` - every check from validate.py
 * ``build_info``         - when/how this database was built
+* phase 2 (see annotations.py): ``compound_identifiers``, ``chembl_*``, ``target_components``,
+  ``protein_pathways`` + views ``compound_mechanisms`` / ``compound_target_proteins`` /
+  ``compound_pathways``. Tables always exist (empty when the sources were not fetched).
 
 The database is written to a temp file and atomically moved into place.
 """
@@ -21,7 +25,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from longevity_lab import __version__, config
+from longevity_lab import __version__, annotations, config, release_diff
 from longevity_lab.clean import clean_drugage, load_raw_csv
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot, utc_now
 from longevity_lab.sources import drugage, pubmed
@@ -68,8 +72,22 @@ def build(
     snap_dir = resolve_snapshot(config.raw_dir(drugage.SOURCE), drugage_snapshot)
     manifest = read_manifest(snap_dir)
 
-    raw = load_raw_csv(snap_dir / drugage.CSV_NAME)
-    results = validate_raw(raw, manifest, snap_dir)
+    raw, fmt = drugage.load_raw(snap_dir)
+    json_doc = drugage.load_json_doc(snap_dir / drugage.JSON_NAME) if fmt == "json" else None
+    results = validate_raw(raw, manifest, snap_dir, fmt=fmt, json_doc=json_doc)
+    if fmt == "csv" and (manifest.get("json_feed") or {}).get("error"):
+        results.append(CheckResult("source.json_feed", "warning", False,
+                                   f"JSON feed unavailable ({manifest['json_feed']['error']}); "
+                                   "fell back to the official CSV bundle"))
+    diff_df = None
+    if fmt == "json" and (snap_dir / drugage.CSV_NAME).is_file():
+        diff_df, ds = release_diff.diff(load_raw_csv(snap_dir / drugage.CSV_NAME), raw)
+        results.append(CheckResult(
+            "release.csv_vs_json", "info", True,
+            f"vs official CSV bundle: {ds['unchanged']} identical rows; {ds['revised_groups']} "
+            f"(compound, species, paper) groups revised ({ds['revised_csv_rows']} -> "
+            f"{ds['revised_json_rows']} rows); {ds['added_rows']} rows in {ds['added_groups']} "
+            f"new groups; {ds['removed_rows']} rows removed", ds["json_rows"] - ds["unchanged"]))
     if has_errors(results) and not force:
         raise ValidationFailed(results)
 
@@ -83,6 +101,9 @@ def build(
         articles = articles.drop_duplicates("pubmed_id")
     results += _pubmed_checks(clean, articles)
 
+    ann = annotations.load(snap_dir.name, clean)
+    results += ann.results
+
     if has_errors(results) and not force:
         raise ValidationFailed(results)
 
@@ -93,11 +114,12 @@ def build(
     if pm_dir:
         snapshots.append({"source": pubmed.SOURCE, "snapshot_id": pm_dir.name,
                           "manifest_json": json.dumps(read_manifest(pm_dir), ensure_ascii=False)})
+    snapshots += ann.snapshots
     vres = pd.DataFrame([{**r.to_dict(), "example_record_ids": json.dumps(r.example_record_ids)}
                          for r in results])
     info = pd.DataFrame([{"built_at_utc": utc_now().isoformat(),
                           "tool_version": __version__, "duckdb_version": duckdb.__version__,
-                          "forced": force}])
+                          "forced": force, "drugage_format": fmt}])
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = db_path.with_suffix(".tmp.duckdb")
@@ -110,6 +132,16 @@ def build(
             con.register("_df", df)
             con.execute(f"CREATE TABLE {name} AS SELECT * FROM _df")
             con.unregister("_df")
+        con.register("_df", diff_df if diff_df is not None
+                     else pd.DataFrame(columns=release_diff.COLUMNS, dtype="string"))
+        con.execute("CREATE TABLE drugage_release_diff AS SELECT * FROM _df")
+        con.unregister("_df")
+        for name, df in ann.tables.items():
+            con.register("_df", df)
+            con.execute(f"CREATE TABLE {name} AS SELECT * FROM _df")
+            con.unregister("_df")
+        for name, sql in annotations.VIEWS.items():
+            con.execute(f"CREATE VIEW {name} AS {sql}")
         if articles is not None and not articles.empty:
             con.register("_df", articles)
             con.execute("CREATE TABLE pubmed_articles AS SELECT * FROM _df")

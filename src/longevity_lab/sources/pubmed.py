@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -20,6 +19,7 @@ import requests
 
 from longevity_lab import __version__
 from longevity_lab.provenance import file_record, snapshot_id_for, utc_now, write_manifest
+from longevity_lab.sources.http import Client
 
 SOURCE = "pubmed"
 ESUMMARY_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
@@ -53,6 +53,7 @@ def fetch(
     if delay is None:
         delay = 0.15 if os.environ.get("NCBI_API_KEY") else 0.4
 
+    client = Client(session=session, delay=delay, timeout=timeout)
     ts = utc_now()
     snapshot_id = snapshot_id_for(ts)
     final_dir = dest_root / snapshot_id
@@ -62,13 +63,14 @@ def fetch(
         files = []
         for n, start in enumerate(range(0, len(ids), BATCH_SIZE)):
             batch = ids[start : start + BATCH_SIZE]
-            resp = session.post(ESUMMARY_URL, data=_params(batch), timeout=timeout)
-            resp.raise_for_status()
-            resp.json()  # fail early on non-JSON
+            rec = client.request("POST", ESUMMARY_URL, data=_params(batch))
+            if rec["status"] != 200:  # after retries (5xx / 429 are retried by Client)
+                raise requests.HTTPError(f"ESummary batch {n} failed: "
+                                         f"{rec['status'] or rec['error']}")
+            json.loads(rec["body"])  # fail early on non-JSON
             path = partial / f"esummary_{n:03d}.json"
-            path.write_bytes(resp.content)
+            path.write_text(rec["body"], encoding="utf-8")
             files.append(path)
-            time.sleep(delay)
         manifest = {
             "source": SOURCE,
             "source_name": "PubMed (NCBI E-utilities ESummary)",

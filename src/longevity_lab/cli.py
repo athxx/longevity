@@ -6,36 +6,82 @@ import argparse
 import json
 import sys
 
+import pandas as pd
+
 from longevity_lab import config
 from longevity_lab.build import ValidationFailed, build
-from longevity_lab.clean import load_raw_csv
+from longevity_lab.clean import clean_drugage
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot
-from longevity_lab.sources import drugage, pubmed
+from longevity_lab.sources import chembl, drugage, pubchem, pubmed, reactome
 from longevity_lab.validate import format_report, validate_raw
 
 
 def cmd_fetch_drugage(args) -> int:
     snap = drugage.fetch(config.raw_dir(drugage.SOURCE))
     m = read_manifest(snap)
+    jf = m.get("json_feed", {})
     print(f"Saved snapshot {snap}")
-    print(f"  bundled release : {m['bundled_release']}")
+    print(f"  CSV bundle      : {m['bundled_release']}")
     print(f"  site announces  : {m['site_announced_release']}")
+    print(f"  JSON feed       : {jf.get('n_rows')} rows" + (f" ERROR {jf['error']}"
+                                                            if jf.get("error") else ""))
     return 0
 
 
 def cmd_fetch_pubmed(args) -> int:
     snap_dir = resolve_snapshot(config.raw_dir(drugage.SOURCE), args.snapshot)
-    pmids = load_raw_csv(snap_dir / drugage.CSV_NAME)["pubmed_id"].tolist()
+    pmids = drugage.load_raw(snap_dir)[0]["pubmed_id"].tolist()
     out = pubmed.fetch(pmids, config.raw_dir(pubmed.SOURCE))
     print(f"Saved PubMed metadata snapshot {out} ({read_manifest(out)['requested_pmids']} IDs)")
     return 0
 
 
+def _latest(source: str, snapshot: str | None = None):
+    return resolve_snapshot(config.raw_dir(source), snapshot)
+
+
+def cmd_fetch_pubchem(args) -> int:
+    snap_dir = _latest(drugage.SOURCE, args.snapshot)
+    clean = clean_drugage(drugage.load_raw(snap_dir)[0], snap_dir.name)
+    g = clean.groupby("compound_key")
+    comps = [(k, name, None if pd.isna(cid) else int(cid)) for k, name, cid in zip(
+        g.size().index, g["compound_name"].first(), g["drugage_pubchem_cid"].first(),
+        strict=True)]
+    out = pubchem.fetch(comps, config.raw_dir(pubchem.SOURCE), {"drugage": snap_dir.name})
+    m = read_manifest(out)
+    print(f"Saved PubChem snapshot {out}: {m['n_names']} name lookups, "
+          f"{m['n_drugage_cids']} DrugAge CIDs, {m['n_cids']} CIDs, "
+          f"{m['n_failed_requests']} failed requests")
+    return 0
+
+
+def cmd_fetch_chembl(args) -> int:
+    pc_dir = _latest(pubchem.SOURCE, args.snapshot)
+    ci = pubchem.parse(pc_dir)
+    comps = [(r.compound_key, r.query_name, r.inchikey if isinstance(r.inchikey, str) else None)
+             for r in ci.itertuples()]
+    out = chembl.fetch(comps, config.raw_dir(chembl.SOURCE), {"pubchem": pc_dir.name})
+    m = read_manifest(out)
+    print(f"Saved ChEMBL snapshot {out}: {m['counts']}")
+    return 0
+
+
+def cmd_fetch_reactome(args) -> int:
+    ch_dir = _latest(chembl.SOURCE, args.snapshot)
+    accs = chembl.parse(ch_dir)["target_components"]["accession"].dropna().unique().tolist()
+    out = reactome.fetch(accs, config.raw_dir(reactome.SOURCE), {"chembl": ch_dir.name})
+    m = read_manifest(out)
+    print(f"Saved Reactome snapshot {out}: {m['n_accessions']} proteins, "
+          f"{m['n_failed_requests']} failed requests")
+    return 0
+
+
 def cmd_validate(args) -> int:
     snap_dir = resolve_snapshot(config.raw_dir(drugage.SOURCE), args.snapshot)
-    results = validate_raw(load_raw_csv(snap_dir / drugage.CSV_NAME), read_manifest(snap_dir),
-                           snap_dir)
-    print(f"Snapshot {snap_dir.name}")
+    raw, fmt = drugage.load_raw(snap_dir)
+    doc = drugage.load_json_doc(snap_dir / drugage.JSON_NAME) if fmt == "json" else None
+    results = validate_raw(raw, read_manifest(snap_dir), snap_dir, fmt=fmt, json_doc=doc)
+    print(f"Snapshot {snap_dir.name} ({fmt})")
     print(format_report(results))
     return 1 if any(r.severity == "error" and not r.passed for r in results) else 0
 
@@ -54,7 +100,8 @@ def cmd_build(args) -> int:
 
 
 def cmd_status(args) -> int:
-    for source in (drugage.SOURCE, pubmed.SOURCE):
+    for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
+                   reactome.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -72,11 +119,16 @@ def main(argv: list[str] | None = None) -> int:
         func=cmd_fetch_drugage)
     for name, func, help_ in [
         ("fetch-pubmed", cmd_fetch_pubmed, "fetch PubMed metadata for cited papers"),
+        ("fetch-pubchem", cmd_fetch_pubchem, "map DrugAge compound names to PubChem"),
+        ("fetch-chembl", cmd_fetch_chembl, "ChEMBL molecules/mechanisms/targets "
+                                          "(--snapshot = PubChem snapshot)"),
+        ("fetch-reactome", cmd_fetch_reactome, "Reactome pathways for ChEMBL targets "
+                                              "(--snapshot = ChEMBL snapshot)"),
         ("validate", cmd_validate, "validate a raw DrugAge snapshot"),
         ("build", cmd_build, "validate, clean and build the DuckDB database"),
     ]:
         sp = sub.add_parser(name, help=help_)
-        sp.add_argument("--snapshot", help="DrugAge snapshot id (default: latest)")
+        sp.add_argument("--snapshot", help="input snapshot id (default: latest)")
         sp.set_defaults(func=func)
         if name == "build":
             sp.add_argument("--force", action="store_true", help="build despite errors")

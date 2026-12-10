@@ -10,8 +10,8 @@ import duckdb
 import pytest
 
 from longevity_lab import config
-from longevity_lab.clean import load_raw_csv
 from longevity_lab.provenance import list_snapshots, read_manifest, verify_checksums
+from longevity_lab.sources import drugage
 from longevity_lab.validate import has_errors, validate_raw
 
 pytestmark = pytest.mark.realdata
@@ -38,13 +38,14 @@ def test_raw_snapshot_integrity(real):
 
 def test_raw_validates_without_errors(real):
     snap, _ = real
-    assert not has_errors(validate_raw(load_raw_csv(snap / "drugage.csv"), read_manifest(snap),
-                                       snap))
+    raw, fmt = drugage.load_raw(snap)
+    doc = drugage.load_json_doc(snap / drugage.JSON_NAME) if fmt == "json" else None
+    assert not has_errors(validate_raw(raw, read_manifest(snap), snap, fmt=fmt, json_doc=doc))
 
 
 def test_database_matches_raw(real):
     snap, con = real
-    n_raw = len(load_raw_csv(snap / "drugage.csv"))
+    n_raw = len(drugage.load_raw(snap)[0])
     assert con.execute("SELECT count(*) FROM drugage").fetchone()[0] == n_raw
     assert con.execute("SELECT count(*) FROM drugage_raw").fetchone()[0] == n_raw
     assert con.execute("SELECT DISTINCT snapshot_id FROM drugage").fetchall() == [(snap.name,)]
@@ -55,3 +56,12 @@ def test_database_matches_raw(real):
 def test_every_record_traces_to_a_pubmed_id(real):
     _, con = real
     assert con.execute("SELECT count(*) FROM drugage WHERE pubmed_id IS NULL").fetchone()[0] == 0
+
+
+def test_json_feed_used_when_available(real):
+    snap, con = real
+    if not (snap / drugage.JSON_NAME).is_file():
+        pytest.skip("snapshot has no JSON feed")
+    assert con.execute("SELECT drugage_format FROM build_info").fetchone()[0] == "json"
+    n_ids = con.execute("SELECT count(DISTINCT drugage_id) FROM drugage").fetchone()[0]
+    assert n_ids == con.execute("SELECT count(*) FROM drugage").fetchone()[0]

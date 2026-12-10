@@ -3,11 +3,11 @@
 ## 数据流
 
 ```
-genomics.senescence.info/drugs/dataset.zip         eutils.ncbi.nlm.nih.gov (ESummary)
+genomics.senescence.info/drugs/dataset.zip (+ data/data_drugage.php JSON)   eutils.ncbi.nlm.nih.gov
             │ fetch-drugage                                   │ fetch-pubmed
             ▼                                                 ▼
 data/raw/drugage/<snapshot>/                      data/raw/pubmed/<snapshot>/
-  dataset.zip  drugage.csv  release.html            esummary_000.json ...
+  dataset.zip  drugage.csv  release.html  data.json  esummary_000.json ...
   manifest.json (URL, 时间, HTTP头, SHA-256,          manifest.json
                  版本, 许可, 引用)
             │                                                 │
@@ -23,6 +23,20 @@ data/raw/drugage/<snapshot>/                      data/raw/pubmed/<snapshot>/
    app/streamlit_app.py        notebooks/*.ipynb
         (queries.py, charts.py — 只读连接)
 ```
+
+### 第二阶段：注释链
+
+```
+drugage 快照 ──fetch-pubchem──► pubchem 快照 (derived_from.drugage)
+                                 name_lookup.jsonl, properties.jsonl
+             ──fetch-chembl───► chembl 快照 (derived_from.pubchem)
+                                 molecules / mechanisms / targets .jsonl
+             ──fetch-reactome─► reactome 快照 (derived_from.chembl)
+                                 uniprot_pathways.jsonl + ReactomePathways*.txt
+```
+
+`build` 沿着 `derived_from` 选择与所用 DrugAge 快照一致的下游快照；对不上时使用最新快照并给出警告。
+API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解析后的表随时可以从原始响应重新生成。
 
 ## 设计决策
 
@@ -40,12 +54,17 @@ data/raw/drugage/<snapshot>/                      data/raw/pubmed/<snapshot>/
 
 | 表 | 内容 |
 |---|---|
-| `drugage_raw` | CSV 原文，全部 VARCHAR，加 `record_id` |
+| `drugage_raw` | 原始记录的文本表（JSON 快照：15 个 CSV 字段 + 16 个 JSON 额外字段；CSV 快照：15 个字段），加 `record_id` |
+| `drugage_release_diff` | 同一快照中官方 CSV 包与 JSON 接口的逐条差异（added / revised / removed） |
 | `drugage` | 清洗后记录（字段见 [data_sources.md](data_sources.md)） |
 | `pubmed_articles` | `pubmed_id, found, error, title, journal, pub_date, pub_year, authors, first_author, doi` |
 | `dataset_snapshots` | `source, snapshot_id, manifest_json` |
 | `validation_results` | `check_id, severity, passed, message, affected_rows, example_record_ids` |
 | `build_info` | 构建时间、工具版本、DuckDB 版本、是否 `--force` |
+| `compound_identifiers` | 每个 DrugAge 化合物的 PubChem 匹配结果与可信度标记 |
+| `chembl_molecules` / `chembl_mechanisms` / `chembl_targets` / `target_components` | ChEMBL 分子、已整理机制、靶点、靶点的蛋白组分（UniProt） |
+| `protein_pathways` / `reactome_accession_status` | 蛋白 → Reactome 人类通路（含上层类别）；每个蛋白是否有通路 |
+| 视图 `compound_mechanisms` → `compound_target_proteins` → `compound_pathways` | 逐级展开的化合物 → 机制 → 蛋白 → 通路 |
 
 ## 扩展点
 - 新数据源：`sources/<name>.py`（fetch + manifest）→ `build.py` 中加载 → `validate.py` 加规则 → 测试。

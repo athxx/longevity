@@ -69,11 +69,32 @@ def zip_bytes(members: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+def json_doc(rows: list[dict[str, str]], extra: list[dict] | None = None,
+             total: int | None = None) -> dict:
+    """Synthetic DrugAge JSON feed (DataTables format). ``extra``: per-row overrides of the
+    JSON-only fields. Empty strings in core fields become JSON null, as in the real feed."""
+    items = []
+    for i, r in enumerate(rows):
+        item = {("sex" if k == "gender" else k): (v if v != "" else None) for k, v in r.items()}
+        item |= {"id": str(9000 + i), "pubchem_cid": None, "iupac_name": None, "synonyms": None,
+                 "notes": "", "control_average": None, "pvalue": None, "significance": "Y",
+                 "symbol_hugo": None, "title": "TEST title", "journal": "TEST J",
+                 "author": "Test A", "year": "2020", "volume": "", "issue": "", "pages": ""}
+        if extra and i < len(extra):
+            item |= extra[i]
+        items.append(item)
+    n = len(items) if total is None else total
+    return {"sEcho": 0, "iTotalRecords": n, "iTotalDisplayRecords": n, "data": items}
+
+
 def make_snapshot(root: Path, rows=None, snapshot_id="20260101T000000Z",
-                  site_build=6) -> Path:
-    """Create data/raw/drugage/<id>/ exactly as `fetch` would (without network)."""
+                  site_build=6, json_rows=None, json_extra=None, site_entries=3441) -> Path:
+    """Create data/raw/drugage/<id>/ exactly as `fetch` would (without network).
+    ``json_rows`` (list) adds a data.json feed to the snapshot."""
     d = root / "data" / "raw" / "drugage" / snapshot_id
     d.mkdir(parents=True)
+    if json_rows is not None:
+        (d / drugage.JSON_NAME).write_text(json.dumps(json_doc(json_rows, json_extra)))
     csv_data = csv_bytes(default_rows() if rows is None else rows)
     (d / drugage.ZIP_NAME).write_bytes(
         zip_bytes({drugage.CSV_NAME: csv_data, drugage.RELEASE_NAME: RELEASE_HTML.encode()}))
@@ -84,10 +105,11 @@ def make_snapshot(root: Path, rows=None, snapshot_id="20260101T000000Z",
         "downloaded_at_utc": "2026-01-01T00:00:00+00:00",
         "homepage_url": drugage.HOMEPAGE_URL, "download_url": drugage.DATASET_URL,
         "files": [file_record(d / n) for n in
-                  (drugage.ZIP_NAME, drugage.CSV_NAME, drugage.RELEASE_NAME)],
+                  (drugage.ZIP_NAME, drugage.CSV_NAME, drugage.RELEASE_NAME, drugage.JSON_NAME)
+                  if (d / n).is_file()],
         "bundled_release": drugage.parse_release_notes(RELEASE_HTML),
         "site_announced_release": {"build": site_build, "release_date": "2026-11-15",
-                                   "entries": 3441},
+                                   "entries": site_entries},
         "license": drugage.LICENSE, "license_url": drugage.LICENSE_URL,
         "terms_url": drugage.LEGAL_URL,
         "citations": {"drugage": drugage.DRUGAGE_CITATION, "hagr": drugage.HAGR_CITATION},

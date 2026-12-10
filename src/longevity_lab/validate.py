@@ -25,7 +25,7 @@ from longevity_lab.clean import (
     UNICODE_DASHES,
 )
 from longevity_lab.provenance import verify_checksums
-from longevity_lab.sources.drugage import EXPECTED_COLUMNS
+from longevity_lab.sources.drugage import EXPECTED_COLUMNS, JSON_EXTRA_MAP
 
 EXTREME_EFFECT_PCT = 200.0
 _NUM_RE = re.compile(r"^-?\d+(\.\d+)?$")
@@ -59,7 +59,10 @@ def validate_raw(
     raw: pd.DataFrame,
     manifest: dict[str, Any] | None = None,
     snapshot_dir: Path | None = None,
+    fmt: str = "csv",
+    json_doc: dict[str, Any] | None = None,
 ) -> list[CheckResult]:
+    """``fmt`` = 'csv' (official dataset.zip) or 'json' (website feed; see sources/drugage.py)."""
     results: list[CheckResult] = []
 
     # --- integrity & schema --------------------------------------------------------------
@@ -72,14 +75,19 @@ def validate_raw(
 
     cols = list(raw.columns)
     missing = [c for c in EXPECTED_COLUMNS if c not in cols]
-    extra = [c for c in cols if c not in EXPECTED_COLUMNS]
+    allowed = set(EXPECTED_COLUMNS) | (set(JSON_EXTRA_MAP.values()) if fmt == "json" else set())
+    extra = [c for c in cols if c not in allowed]
     results.append(CheckResult(
-        "schema.columns", "error", not missing and not extra,
-        "Columns match the expected DrugAge schema"
+        "schema.columns", "error", not missing and (fmt == "json" or not extra),
+        f"Columns match the expected DrugAge {fmt.upper()} schema"
         if not missing and not extra else f"missing={missing} unexpected={extra}",
     ))
+    if fmt == "json" and extra and not missing:
+        results.append(CheckResult("schema.json_new_fields", "warning", False,
+                                   f"JSON feed has new, unknown fields {extra} (kept in raw)"))
     if missing:
         return results  # row-level checks would fail on missing columns
+    core = list(EXPECTED_COLUMNS)
 
     results.append(CheckResult("rows.nonempty", "error", len(raw) > 0, f"{len(raw)} rows",
                                len(raw)))
@@ -129,12 +137,12 @@ def validate_raw(
             f"{{n}} rows report {sig_col} but no {val_col}"))
 
     # --- duplicates & formatting ---------------------------------------------------------
-    dup = raw.duplicated(keep="first")
+    dup = raw[core].duplicated(keep="first")  # JSON ids make every row unique, so compare data
     results.append(_rule("duplicates.exact_rows", "warning", dup,
                          "No exact duplicate rows",
                          "{n} rows are exact duplicates of an earlier row (kept, not removed)"))
     ws = pd.Series(False, index=raw.index)
-    for c in cols:
+    for c in core:
         ws |= raw[c].astype("string") != s[c]
     results.append(_rule("format.whitespace", "info", ws, "No stray whitespace",
                          "{n} rows had leading/trailing whitespace (stripped in clean table)"))
@@ -159,16 +167,76 @@ def validate_raw(
         f"gender Unknown/empty in {int(unknown_sex.sum())}/{len(raw)} rows "
         f"({unknown_sex.mean():.0%})", int(unknown_sex.sum())))
 
+    n_micro_sign = int(s["dosage"].str.contains("\u00b5").sum())
+    n_greek_mu = int(s["dosage"].str.contains("\u03bc").sum())
+    results.append(_rule(
+        "format.dosage_unicode", "info", s["dosage"].str.contains("[\u2009\u00a0\u202f]"),
+        "Dosage text has no thin/no-break spaces",
+        "{n} dosage texts contain thin/no-break spaces; micro is written as U+00B5 in "
+        f"{n_micro_sign} and as U+03BC in {n_greek_mu} rows (kept as published)"))
+
+    if fmt == "json":
+        results.extend(_json_checks(raw, s, json_doc))
+
     # --- release metadata ----------------------------------------------------------------
     if manifest is not None:
-        results.extend(_release_checks(len(raw), manifest))
+        results.extend(_release_checks(len(raw), manifest, fmt))
     return results
 
 
-def _release_checks(n_rows: int, manifest: dict[str, Any]) -> list[CheckResult]:
+def _json_checks(raw: pd.DataFrame, s: dict[str, pd.Series],
+                 doc: dict[str, Any] | None) -> list[CheckResult]:
+    out = []
+    if doc is not None:
+        items = doc.get("data", [])
+        total = doc.get("iTotalRecords")
+        out.append(CheckResult("json.total_records", "error", total == len(items),
+                               f"iTotalRecords={total}, items={len(items)}"))
+        keysets = {frozenset(i) for i in items}
+        out.append(CheckResult("json.uniform_keys", "error", len(keysets) <= 1,
+                               "Every item has the same fields" if len(keysets) <= 1 else
+                               f"{len(keysets)} different field sets across items"))
+    ids = s["drugage_id"]
+    out.append(_rule("json.drugage_id_numeric", "error", ~ids.str.fullmatch(r"\d+"),
+                     "Every DrugAge id is numeric", "{n} rows with missing/non-numeric id"))
+    out.append(_rule("json.drugage_id_unique", "error", ids.duplicated(keep="first"),
+                     "DrugAge ids are unique", "{n} rows repeat an earlier DrugAge id"))
+    cid = s["pubchem_cid"]
+    out.append(_rule("json.pubchem_cid_numeric", "error", (cid != "") & ~cid.str.fullmatch(r"\d+"),
+                     "pubchem_cid numeric where present", "{n} non-numeric pubchem_cid values"))
+    key = s["compound_name"].str.casefold()
+    n_cid = pd.DataFrame({"k": key, "c": cid.mask(cid == "")}).groupby("k")["c"].nunique()
+    bad = key.isin(n_cid[n_cid > 1].index)
+    out.append(_rule("json.compound_cid_consistent", "warning", bad,
+                     "Each compound has a single DrugAge PubChem CID",
+                     "{n} rows belong to compounds with several different DrugAge CIDs"))
+    no_cid = key.drop_duplicates()[~key.drop_duplicates().isin(
+        pd.Series(key[cid != ""]).unique())]
+    out.append(CheckResult("json.compounds_without_cid", "info", True,
+                           f"{len(no_cid)}/{key.nunique()} compounds have no DrugAge PubChem CID "
+                           "(PubChem name lookup is used for these)", len(no_cid)))
+    return out
+
+
+def _release_checks(n_rows: int, manifest: dict[str, Any], fmt: str = "csv"
+                    ) -> list[CheckResult]:
     out = []
     bundled = manifest.get("bundled_release") or {}
     site = manifest.get("site_announced_release") or {}
+    if fmt == "json":
+        if site.get("entries") is not None:
+            same = site["entries"] == n_rows
+            out.append(CheckResult(
+                "release.json_matches_site", "warning", same,
+                f"JSON feed has {n_rows} records; the DrugAge homepage announces Build "
+                f"{site.get('build')} with {site['entries']} entries"
+                + ("" if same else " - counts differ (site stats may lag or lead the data)")))
+        if bundled.get("build") is not None:
+            out.append(CheckResult(
+                "release.csv_bundle_build", "info", True,
+                f"The official dataset.zip in the same snapshot is Build {bundled['build']} "
+                f"({bundled.get('release_date')}); this platform uses the JSON feed"))
+        return out
     if bundled.get("entries") is not None:
         same = bundled["entries"] == n_rows
         out.append(CheckResult(
@@ -195,6 +263,10 @@ def validate_clean(raw: pd.DataFrame, clean: pd.DataFrame) -> list[CheckResult]:
                        f"raw={len(raw)} clean={len(clean)} rows")]
     res.append(CheckResult("clean.record_id_unique", "error", clean["record_id"].is_unique,
                            "record_id is unique"))
+    if "drugage_id" in raw:
+        lost = clean["drugage_id"].isna() & (raw["drugage_id"].str.strip() != "")
+        res.append(_rule("clean.mapped.drugage_id", "error", lost,
+                         "drugage_id: every raw value parsed", "{n} raw drugage_id values lost"))
     for col in [*SIGNIFICANCE_COLUMNS.values(), "is_itp", "pubmed_id"]:
         lost = clean[col].isna() & (raw[col if col != "is_itp" else "ITP"].str.strip() != "")
         res.append(_rule(f"clean.mapped.{col}", "error", lost,
