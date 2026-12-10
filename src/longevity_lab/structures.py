@@ -64,7 +64,7 @@ USABLE = ("single_component", "salt_parent", "reviewed")
 STATUSES = USABLE + ("excluded_inorganic", "excluded_metal", "excluded_by_review",
                      "needs_review", "no_structure")
 ISSUES = {"wrong_cid", "mixture", "polymer", "extract", "salt_component", "representation",
-          "stereo", "metal"}
+          "stereo", "metal", "name_only_match"}
 CONCLUSIONS = {"drugage_cid_wrong", "mixture_no_single_structure", "polymer_no_structure",
                "name_is_extract", "salt_main_component", "same_compound_other_representation",
                "stereo_differs", "synonym_match_unverified", "other_database_differs",

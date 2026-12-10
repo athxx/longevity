@@ -195,6 +195,10 @@ def test_second_pass_structures_and_chemistry(real_itp):
     assert cs.loc["PropanthelineBromide", "analysis_cid"] == 4934
     assert cs.loc["Nicotinamide mononucleotide", "analysis_cid"] == 14180
     # classes / proteins / polymers excluded
+    # third pass: prime lost in DrugAge's CID (3,4'- vs 3',4'-), wrong molecules excluded
+    assert cs.loc["3,4'-Dihydroxyflavone", "analysis_cid"] == 688715
+    for n in ("Dafachronic Acid", "JSK", "3,5-dihydroxy-4'-ethyl-trans-stilbene", "Q3M"):
+        assert cs.loc[n, "structure_status"] == "excluded_by_review", n
     for n in ("Vitamin E", "Casein", "Colanic acid", "Phosphatidylserine"):
         assert cs.loc[n, "structure_status"] == "excluded_by_review", n
     q = real_itp.execute("""SELECT passed FROM validation_results

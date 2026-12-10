@@ -159,6 +159,7 @@ PubChem 记录不一定就是结构分析应该用的分子。每个 DrugAge 化
 - **独立复查**：S01–S26 由第二遍独立 AI 复查逐条核对，结论全部成立；按复查意见更正了 4 条说明（S02 水飞蓟素记录测的就是水飞蓟素本身，排除理由是"混合物"；S10、S26 删去没有原文依据的推断；S18 经 RDKit 解析和 PubChem 说明确认 PubChem 的莱鲍迪苷 A 是分支三糖、ChEMBL 画成了直链）。这些条目标为 `ai_rechecked`——**不是**人工确认。
 - **DrugAge 名称核对**（`compound_structures.name_check`）：对 PubChem 标题与 DrugAge 名称不同的 330 个化合物，用 PubChem 按 DrugAge 名称反查 CID：206 个反查结果就是所用的 CID（`confirms`），40 个反查到同一骨架的另一个记录（`same_skeleton`，只差立体 / 电荷 / 水合标注），16 个指向骨架不同的分子（`points_elsewhere`），43 个 PubChem 不认识这个名称，25 个本身就来自名称匹配（`from_name_lookup`，无法独立核对）。`points_elsewhere` 和 `from_name_lookup` 全部进入复核队列。
 - **结果**：新增 53 条复核（S27–S79）。发现 DrugAge 自带的 CID 是另一种分子：椴树苷 → 偶氮磷酸酯、"PropanthelineBromide" → comanic acid、可的索酮马来酸盐 → 萘磺酰胺、NMN → 分子式不符的试剂记录、对-托泊林 → 其葡萄糖苷、PDMP → 少一个羟基的类似物【事实】；名称匹配把可拉酸（多糖）配成胆烷酸、把松果体提取物 epithalamin 配成合成四肽 Epitalon【事实】；维生素 E、磷脂酰丝氨酸、原花青素、酪蛋白等是一类物质或蛋白质，被当成单一分子。复核后 1,054 个化合物中 743 个有分析用结构。
+- **第三遍独立复查**（2026-12-10）：更正 S27–S79 中 13 条的说明（例如 S36 的正确 CID 是 688715，初稿写错了 PubChem 的名称查询结果），新增 S80–S86：AA26-9（与 AA26-8 共用一个 PubChem 记录，无法区分）、Dafachronic Acid（DrugAge 备注是 Δ7 形式，CID 是饱和形式）、JSK（CID 是叠氮亚氨基糖，同一论文的 JS-K 是 NO 供体）、3,5-二羟基-4'-乙基二苯乙烯（CID 是 4-乙基位置异构体）、5'-羟基五甲氧基黄酮（CID 是 5-羟基异构体）、Q3M（PubChem 记录自相矛盾）、IBet（指代不明）【事实，均可在保存的 PubChem / DrugAge 记录中核对】。S27–S79 标为 `ai_rechecked`，S80–S86 仍是 `ai_drafted`。最终 1,054 个化合物中 **737** 个有分析用结构（single_component 591、salt_parent 94、reviewed 52；按复核排除 34）。
 - **混合物规则**（写在复核文件开头，统一执行）：组分只差立体构型 / 双键构型 / 互变异构 → 保留一个代表结构并注明；组分骨架不同（同系物、位置异构体、一类物质、提取物、聚合物、蛋白质）→ 排除。
 - **修正了我们自己的一个比较缺陷**：PubChem 标题与 DrugAge 名称比较时原来去掉了所有标点，"3,4'-二羟基黄酮"和"3',4'-二羟基黄酮"（两种不同的化合物）被当成相同。现在保留撇号、希腊字母和 (+)/(−) 旋光符号。
 
@@ -181,20 +182,20 @@ PubChem 记录不一定就是结构分析应该用的分子。每个 DrugAge 化
 - **化学空间图**：对 10 个标准化后的描述符做主成分分析（PCA）投影到二维。
 
 ### 规则与证据级别
-- 只对 `compound_structures` 中 `structure_status` ∈ single_component / salt_parent / reviewed 的 743 个结构计算。
+- 只对 `compound_structures` 中 `structure_status` ∈ single_component / salt_parent / reviewed 的 737 个结构计算。
 - 全部是【计算预测】：cLogP / XLogP3 / TPSA 都是估算值，不是实测；"结构相似"是计算事实，"结构相似 → 作用相似"是【科学假设】，例外很多。化学空间图是**结构分布图，不是活性地图**。
 - 小分子（如二甲双胍）的指纹位很少，Tanimoto 普遍偏低：二甲双胍与同类药丁双胍、苯乙双胍的相似度只有约 0.27——低相似度不代表"不同类"。
 - RDKit 2026.09.3 的 `MurckoDecompose` 会报 "bad any cast" 错误，因此 Murcko 骨架用逐步剪除末端非环原子的方法实现（保留与环相连的双键原子，与 RDKit 的定义一致），有单元测试。
 
 ### 与 PubChem 计算值的交叉核对（`fetch-descriptors`，717 个 CID）
-- 分子式：743/743 与 PubChem 一致。氢键供体：743/743 一致。
-- TPSA：按 Ertl 原始定义（只计 N、O，RDKit 默认）546/743 与 PubChem 相差 ≤ 1 Å²；把 S、P 也计入（PubChem 的做法）后 616/743，中位差 0.04。其余差异来自两个程序对芳香环中原子的参数不同。两种值都保存（`tpsa`、`tpsa_with_sp`）。
+- 分子式：737/737 与 PubChem 一致。氢键供体：736/736 一致（1 个结构 PubChem 未给计算值）。
+- TPSA：按 Ertl 原始定义（只计 N、O，RDKit 默认）542/736 与 PubChem 相差 ≤ 1 Å²；把 S、P 也计入（PubChem 的做法）后 611/736，中位差 0.04。其余差异来自两个程序对芳香环中原子的参数不同。两种值都保存（`tpsa`、`tpsa_with_sp`）。
 - cLogP（RDKit Crippen）与 XLogP3（PubChem）：相关系数 0.94，中位差 0.46——两种不同的估算算法，数值不同是正常的。
-- 氢键受体 507/743、可旋转键 609/743 一致：两个程序的定义不同（例如是否把酰胺 N、芳香 N 算作受体）。
+- 氢键受体 501/736、可旋转键 602/736 一致：两个程序的定义不同（例如是否把酰胺 N、芳香 N 算作受体）。
 
 ### 例子
 - 雷帕霉素最相似的是依维莫司（Tanimoto 0.87，同一骨架的衍生物）；白藜芦醇最相似的是白皮杉醇、紫檀芪（0.63–0.64，同为二苯乙烯类）。
-- 743 个化合物中 573 个不违反 Lipinski 五规则（口服药物的经验规则，不代表活性）。
+- 737 个化合物中 568 个不违反 Lipinski 五规则（口服药物的经验规则，不代表活性）。
 
 ## 第四阶段 d：HAGR 衰老基因与物种寿命（GenAge / CellAge / AnAge）
 
