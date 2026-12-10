@@ -32,6 +32,7 @@ uv run longevity-lab review               # 人工复核结论及每条引文的
 uv run longevity-lab fetch-structures     # PubChem 母体化合物 / 组分（盐、混合物的结构复核用）
 uv run longevity-lab structures           # 每个化合物的分析用结构、结构复核结果
 uv run longevity-lab fetch-hagr           # GenAge / CellAge / AnAge 官方数据文件（4 个 zip）
+uv run longevity-lab fetch-alliance       # Alliance 同源基因（人类 ↔ 线虫/果蝇/酵母/小鼠等）
 uv run longevity-lab genes                # 化合物靶点中的衰老相关基因；DrugAge 物种的最长寿命
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
 uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
@@ -78,6 +79,7 @@ DrugAge 及 HAGR 数据采用 [CC BY 3.0](https://creativecommons.org/licenses/b
 | ChEMBL | CC BY-SA 3.0 | Zdrazil B, et al. The ChEMBL Database in 2023. *Nucleic Acids Res.* 2024;52(D1):D1180-D1192. PMID 37933841 |
 | Reactome | 数据为 CC0 | Milacic M, et al. The Reactome Pathway Knowledgebase 2024. *Nucleic Acids Res.* 2024;52(D1):D672-D678. PMID 37941124 |
 | HAGR GenAge / AnAge | CC BY 3.0 | de Magalhaes JP, et al. Human Ageing Genomic Resources: updates on key databases in ageing research. *Nucleic Acids Res.* 2024;52(D1):D900-D908. PMID 37933854 |
+| Alliance of Genome Resources（同源基因） | CC BY 4.0 | Alliance of Genome Resources Consortium. Updates to the Alliance of Genome Resources central infrastructure. *Genetics* 2024;227(1):iyae049. PMID 38552170 |
 | HAGR CellAge | CC BY 3.0 | Avelar RA, et al. A multidimensional systems biology analysis of cellular senescence in aging and disease. *Genome Biol.* 2020;21(1):91. PMID 32264951 |
 
 ITP 个体寿命数据来自 Mouse Phenome Database 项目 ITP1（<https://phenome.jax.org/projects/ITP1>）。MPD 使用条款：数据贡献者放弃版权，数据可自由再利用，但必须遵循学术引用规范（<https://phenome.jax.org/about/termsofuse>）。引用：ITP1 项目（Miller RA, Strong R, Korstanje R, Harrison DE, Rosenthal NA）及 Bogue MA, et al. *Nucleic Acids Res.* 2023;51(D1):D1067-D1074（PMID 36330959，RRID:SCR_003212）；具体结果请引用对应的原始论文（工作台中列出）。

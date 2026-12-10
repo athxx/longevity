@@ -39,6 +39,8 @@
 | HAGR | GenAge / CellAge / AnAge 文件 SHA-256 与 manifest 一致（`hagr.checksums`） | error |
 | HAGR | 每个数据文件的表头与预期逐字一致（`hagr.<表>.columns`） | error |
 | HAGR | 数值列中的非数字值（存为 NULL 并报告，`hagr.<表>.numeric`）；GenAge ID / HAGRID 唯一（`hagr.<表>.ids_unique`）；`why` 代码都在帮助页定义中（`hagr.genage_why`） | warning |
+| 同源基因 | Alliance 文件 SHA-256（`alliance.checksums`）、表头逐字一致（`alliance.columns`） | error |
+| 同源基因 | 人类同源对数（`alliance.orthologs`）；GenAge 模式生物基因有人类同源基因的比例（`alliance.genage_models`） | info |
 | HAGR | 行数与 release.html（`hagr.rows`）；人类靶点基因在 GenAge / CellAge 的覆盖（`hagr.target_genes`）；DrugAge 物种在 AnAge 的覆盖与大小写写法（`hagr.anage_species`） | info |
 | 人工复核 | 复核文件结构：结论 / 类别 / 复核人在允许的取值内、编号唯一、记录号存在、`resolve_to` 的组和别名代号在 ITP 文件中存在（`curation.schema`） | error |
 | 人工复核 | 每条引文都能在所引原文（PMC 全文 / PubMed 摘要 / MPD 项目页）中逐字找到（`curation.quotes`） | error |

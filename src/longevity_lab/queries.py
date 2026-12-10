@@ -423,3 +423,11 @@ def cellage(con, symbol: str | None = None) -> pd.DataFrame:
 
 def drugage_species_longevity(con) -> pd.DataFrame:
     return con.execute("SELECT * FROM drugage_species_longevity ORDER BY n_records DESC").df()
+
+
+def compound_model_ageing_genes(con, tested_only: bool = False) -> pd.DataFrame:
+    """Compound -> human target -> predicted ortholog -> GenAge model-organism gene."""
+    sql = "SELECT * FROM compound_model_ageing_genes"
+    if tested_only:
+        sql += " WHERE n_drugage_records_in_species > 0"
+    return con.execute(sql + " ORDER BY pubchem_title, human_gene, ortholog_species").df()

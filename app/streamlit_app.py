@@ -13,7 +13,7 @@ import streamlit as st
 from longevity_lab import ageing_genes, charts, config, crosscheck, queries, reproduce, survival
 from longevity_lab.charts import SIG_LABEL, SIG_ORDER
 from longevity_lab.clean import normalize_name
-from longevity_lab.sources import chembl, hagr, pubchem, reactome
+from longevity_lab.sources import alliance, chembl, hagr, pubchem, reactome
 from longevity_lab.sources import itp as itp_source
 
 st.set_page_config(page_title="Longevity Lab · DrugAge", layout="wide")
@@ -417,6 +417,46 @@ with tab_genes:
                     st.dataframe(df, hide_index=True)
             st.caption("source_row = 原始文件中的行号（表头为第 1 行）；CellAge 的 Reference "
                        "列是 PubMed ID。")
+
+        st.subheader("经同源基因连到模式生物的衰老基因")
+        st.markdown("""
+**同源基因**：不同物种中由同一个祖先基因演化来的基因，例如人的 MTOR 与线虫的 let-363、
+人的 PI3K 催化亚基与线虫的 age-1。DrugAge 大多数实验在线虫、果蝇里做，所以把化合物的
+**人类**靶点映射到这些物种，再看对应基因是否被 GenAge 模式生物数据收录（改变它会改变寿命）。
+
+- 【计算预测】同源关系来自 Alliance of Genome Resources，由多个算法预测（表中"算法一致数 /
+  算法总数"越高越可靠；本文件用 Alliance 的 Stringent 过滤）。
+- 【统计关联】在此基础上的"化合物—模式生物衰老基因"连接，离"化合物通过这个基因起作用"
+  还隔着两步，只是值得查阅原文的线索。
+- 基因符号在物种内精确匹配；GenAge 中旧的基因名可能匹配不到。
+""")
+        with st.expander("GenAge 模式生物 longevity influence 的原文定义"):
+            st.dataframe(pd.DataFrame(ageing_genes.LONGEVITY_INFLUENCE.items(),
+                                      columns=["值", "定义（原文）"]), hide_index=True)
+            st.caption(f"来源：{ageing_genes.HELP_URL}（2026-12-10 查阅）。"
+                       "Anti-Longevity 指降低该基因表达会延长寿命。")
+        mo = queries.compound_model_ageing_genes(con)
+        if mo.empty:
+            st.info("尚未获取同源基因数据。运行 `uv run longevity-lab fetch-alliance`，"
+                    "然后 `build`。")
+        else:
+            only = st.checkbox("只看在该物种中做过实验的化合物", value=True, key="orth_tested")
+            v = mo[mo["n_drugage_records_in_species"] > 0] if only else mo
+            st.dataframe(v.drop(columns=["compound_key"]).drop_duplicates(), hide_index=True,
+                         column_config={
+                "pubchem_title": "化合物", "action_type": "对人类靶点的作用",
+                "human_gene": "人类靶点基因", "ortholog_species": "物种",
+                "ortholog_symbol": "同源基因", "ortholog_gene_id": "基因编号",
+                "algorithms_match": "算法一致数", "out_of_algorithms": "算法总数",
+                "is_best_score": "IsBestScore（原值）",
+                "is_best_rev_score": "IsBestRevScore（原值）",
+                "genage_id": "GenAge ID", "longevity_influence": "对寿命的影响（GenAge）",
+                "lifespan_effect": "寿命效应（GenAge）",
+                "avg_lifespan_change_max_obsv_raw": "寿命变化（GenAge 原文）",
+                "n_drugage_records_in_species": "该物种中的 DrugAge 记录数"})
+            st.caption(f"{mo['compound_key'].nunique()} 个化合物有这种连接。"
+                       "例：化合物抑制人类靶点 + 该靶点的线虫同源基因是 Anti-Longevity，"
+                       "只是一个可以检验的【科学假设】，不是结论。")
 
         st.subheader("DrugAge 实验物种的最长寿命（AnAge）")
         st.markdown("""
@@ -846,6 +886,9 @@ with tab_source:
         {"来源": "HAGR GenAge / AnAge", "用途": "衰老相关基因、物种最长寿命",
          "许可": hagr.LICENSE, "许可链接": hagr.LICENSE_URL, "引用": hagr.HAGR_CITATION,
          "快照": snaps.get("hagr", {}).get("snapshot_id")},
+        {"来源": "Alliance of Genome Resources", "用途": "同源基因（人类 ↔ 模式生物，计算预测）",
+         "许可": alliance.LICENSE, "许可链接": alliance.LICENSE_URL, "引用": alliance.CITATION,
+         "快照": snaps.get("alliance", {}).get("snapshot_id")},
         {"来源": "HAGR CellAge", "用途": "细胞衰老相关基因", "许可": hagr.LICENSE,
          "许可链接": hagr.LICENSE_URL, "引用": hagr.CELLAGE_CITATION,
          "快照": snaps.get("hagr", {}).get("snapshot_id")},

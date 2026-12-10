@@ -30,6 +30,7 @@
 - [x] **名称 → 结构复核**：`compound_structures` 给每个化合物定出分析用结构（761/1054 可用）；152 个多组分、40 个 PubChem/ChEMBL 不一致全部处理；26 条复核、90 个事实构建时自动核对（`uv run longevity-lab fetch-structures`、`structures`）
 - [ ] 用户抽查 AI 起草的复核结论（`reviewer = user_confirmed`）
 - [x] **GenAge / CellAge / AnAge**：142 个有人类靶点的化合物中 47 个的靶点被 GenAge 人类或 CellAge 收录（【统计关联】）；DrugAge 35 个物种中 10 个在 AnAge 有最长寿命，覆盖 3,118/3,441 条记录（`uv run longevity-lab fetch-hagr`、`genes`）
+- [x] **同源基因映射**（Alliance，计算预测）：1,434/2,205 个 GenAge 模式生物基因有人类同源基因；39 个化合物经同源基因连到模式生物衰老基因（`fetch-alliance`）
 - [ ] 证据类型字段贯穿所有表
 
 ## 候选的下一阶段（需确认后再做）

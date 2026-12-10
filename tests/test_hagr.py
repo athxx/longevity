@@ -14,7 +14,7 @@ from longevity_lab import ageing_genes as G
 from longevity_lab import cli, config
 from longevity_lab.build import build
 from longevity_lab.provenance import SnapshotWriter, write_jsonl
-from longevity_lab.sources import hagr
+from longevity_lab.sources import alliance, hagr
 from longevity_lab.sources.http import Client
 
 
@@ -185,3 +185,77 @@ def test_build_views_and_cli(lab_home, capsys):
     con.close()
     assert cli.main(["genes"]) == 0
     assert "Testus vermis" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- Alliance orthology
+
+ORTH_HEADER = ("#########\n#\n# Source: Alliance of Genome Resources (Alliance)\n"
+               "# Orthology Filter: Stringent\n# Alliance Database Version: 9.0.0\n#\n#########\n")
+ORTH_ROWS = [
+    # human first (kept), the same pair reversed (dropped), human-human (dropped)
+    ["HGNC:90001", "TESTG1", "NCBITaxon:9606", "Homo sapiens", "WB:TEST1", "test-1",
+     "NCBITaxon:6239", "Caenorhabditis elegans", "A|B", "2", "9", "Yes_Adjusted", "Yes"],
+    ["WB:TEST1", "test-1", "NCBITaxon:6239", "Caenorhabditis elegans", "HGNC:90001", "TESTG1",
+     "NCBITaxon:9606", "Homo sapiens", "A|B", "2", "9", "Yes", "Yes_Adjusted"],
+    ["HGNC:90001", "TESTG1", "NCBITaxon:9606", "Homo sapiens", "HGNC:90002", "TESTG2",
+     "NCBITaxon:9606", "Homo sapiens", "A", "1", "9", "Yes", "Yes"],
+]
+
+
+def orth_gz(columns=None) -> bytes:
+    import gzip
+
+    lines = ["\t".join(columns or alliance.COLUMNS)] + ["\t".join(r) for r in ORTH_ROWS]
+    return gzip.compress((ORTH_HEADER + "\n".join(lines) + "\n").encode())
+
+
+def fetch_alliance(root, body=None):
+    session = Session({alliance.URL: body or orth_gz()})
+    return alliance.fetch(root, Client(session=session, delay=0, backoff=0))
+
+
+def test_alliance_fetch_and_human_pairs(tmp_path):
+    snap = fetch_alliance(tmp_path)
+    m = json.loads((snap / "manifest.json").read_text())
+    assert m["file_header"]["Orthology Filter"] == "Stringent"
+    assert m["license"] == "CC BY 4.0" and "38552170" in m["citation"]
+    d = alliance.read_human_pairs(snap)
+    assert len(d) == 1 and d.loc[0, "ortholog_symbol"] == "test-1"
+    assert d.loc[0, "source_row"] == 9  # 7 comment lines + header -> first data row is line 9
+    assert d.loc[0, "is_best_score"] == "Yes_Adjusted"  # undocumented value kept verbatim
+    assert d.loc[0, "algorithms_match"] == 2
+
+
+def test_alliance_changed_header_is_an_error(lab_home):
+    cols = [*alliance.COLUMNS[:-1], "IsBestReverse"]
+    fetch_alliance(config.raw_dir(alliance.SOURCE), orth_gz(cols))
+    c = {r.check_id: r for r in G.load([]).results}
+    assert not c["alliance.columns"].passed and c["alliance.columns"].severity == "error"
+
+
+def test_compound_model_ageing_genes_view(lab_home):
+    """TEST_Alpha (tested in C. elegans) -> human TESTG1 -> worm test-1 (GenAge worm gene)."""
+    make_snapshot(lab_home, rows=[row(compound_name="TEST_Alpha")])
+    fetch(config.raw_dir(hagr.SOURCE))
+    fetch_alliance(config.raw_dir(alliance.SOURCE))
+    build()
+    con = duckdb.connect(str(config.db_path()), read_only=True)
+    assert con.execute("SELECT count(*) FROM human_orthologs").fetchone()[0] == 1
+    # the view needs a ChEMBL mechanism; insert one synthetic chain into a copy in memory
+    mem = duckdb.connect()
+    for t in ("human_orthologs", "genage_models", "drugage"):
+        mem.register("_d", con.execute(f"SELECT * FROM {t}").df())
+        mem.execute(f"CREATE TABLE {t} AS SELECT * FROM _d")
+        mem.unregister("_d")
+    key = con.execute("SELECT compound_key FROM drugage").fetchone()[0]
+    mem.execute("""CREATE TABLE compound_target_proteins AS SELECT ? AS compound_key,
+                   'TEST alpha' AS pubchem_title, 'INHIBITOR' AS action_type,
+                   'CHEMBL_TEST1' AS target_chembl_id, 'PTEST1' AS accession""", [key])
+    mem.execute("""CREATE TABLE target_component_genes AS SELECT 'CHEMBL_TEST1' AS
+                   target_chembl_id, 'PTEST1' AS accession, 'TESTG1' AS gene_symbol,
+                   'Homo sapiens' AS target_organism""")
+    mem.execute(f"CREATE VIEW v AS {G.VIEWS['compound_model_ageing_genes']}")
+    r = mem.execute("SELECT * FROM v").df()
+    assert len(r) == 1
+    assert (r.loc[0, "ortholog_symbol"], r.loc[0, "longevity_influence"],
+            r.loc[0, "n_drugage_records_in_species"]) == ("test-1", "Pro-Longevity", 1)

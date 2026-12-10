@@ -13,6 +13,7 @@ from longevity_lab.build import ValidationFailed, build
 from longevity_lab.clean import clean_drugage
 from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snapshot
 from longevity_lab.sources import (
+    alliance,
     chembl,
     drugage,
     hagr,
@@ -92,6 +93,15 @@ def cmd_fetch_itp(args) -> int:
     print(f"Saved ITP snapshot {out}: {len(m['lifespan_files'])} lifespan files")
     for s in m["skipped_files"]:
         print(f"  skipped {s['name']}: {s['reason']}")
+    return 0
+
+
+def cmd_fetch_alliance(args) -> int:
+    out = alliance.fetch(config.raw_dir(alliance.SOURCE))
+    h = read_manifest(out)["file_header"]
+    print(f"Saved Alliance orthology snapshot {out}: version "
+          f"{h.get('Alliance Database Version')}, generated {h.get('Date file generated (UTC)')}, "
+          f"filter {h.get('Orthology Filter')}")
     return 0
 
 
@@ -185,6 +195,13 @@ def cmd_genes(args) -> int:
         print("Human target genes of DrugAge compounds (curated ChEMBL mechanisms) that are "
               "listed in GenAge human / CellAge\n(association only - see ageing_genes.py):\n")
         print(queries.ageing_gene_summary(con).drop(columns="compounds").to_string(index=False))
+        mo = queries.compound_model_ageing_genes(con, tested_only=True)
+        print("\nCompound tested in a model organism whose human target has a predicted ortholog "
+              "that is a GenAge gene there\n(prediction + association, not evidence of "
+              "mechanism):\n")
+        print(mo[["pubchem_title", "human_gene", "ortholog_species", "ortholog_symbol",
+                  "longevity_influence", "algorithms_match", "out_of_algorithms",
+                  "n_drugage_records_in_species"]].drop_duplicates().to_string(index=False))
         print("\nDrugAge species -> AnAge maximum longevity:\n")
         print(queries.drugage_species_longevity(con)[
             ["species_spellings", "n_records", "common_name", "max_longevity_yrs",
@@ -277,7 +294,7 @@ def cmd_build(args) -> int:
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
                    reactome.SOURCE, itp.SOURCE, pmc.SOURCE, pubchem_structure.SOURCE,
-                   hagr.SOURCE):
+                   hagr.SOURCE, alliance.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -312,6 +329,8 @@ def main(argv: list[str] | None = None) -> int:
                    ).set_defaults(func=cmd_fetch_itp)
     sub.add_parser("fetch-hagr", help="GenAge, CellAge, AnAge (official HAGR dataset files)"
                    ).set_defaults(func=cmd_fetch_hagr)
+    sub.add_parser("fetch-alliance", help="Alliance of Genome Resources orthology (human <-> "
+                   "model organisms)").set_defaults(func=cmd_fetch_alliance)
     sub.add_parser("fetch-pmc", help="full texts / abstracts cited as evidence in curation/"
                    ).set_defaults(func=cmd_fetch_pmc)
     sub.add_parser("review", help="manual review entries and their quote checks"

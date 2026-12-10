@@ -191,9 +191,19 @@ PubChem 记录不一定就是结构分析应该用的分子。每个 DrugAge 化
 - 视图 `compound_ageing_genes`：DrugAge 化合物 → ChEMBL 人工整理的机制 → **人类**靶点基因 → 是否在 GenAge 人类 / CellAge 中（基因符号**精确**匹配，不做别名、模糊匹配）。
 - 视图 `drugage_species_longevity`：DrugAge 物种 → AnAge（"属名 种名"精确匹配，不区分大小写，不做同义名）。
 
+### 同源基因（Alliance of Genome Resources）
+- **同源基因（ortholog）**：不同物种中由同一个祖先基因演化来的基因，例如人 MTOR ↔ 线虫 let-363 ↔ 酵母 TOR1 / TOR2。DrugAge 大多数实验在线虫、果蝇、酵母里做，而 ChEMBL 靶点是人类蛋白，需要同源映射才能把两者联系起来。
+- 文件：<https://fms.alliancegenome.org/download/ORTHOLOGY-ALLIANCE_COMBINED.tsv.gz>（Alliance 9.0.0，2026-04-05 生成，Stringent 过滤），`uv run longevity-lab fetch-alliance` 一次请求下载，原样保存。
+- 许可：CC BY 4.0——"All annotations and data produced by Alliance members that are accessible from alliancegenome.org are distributed under a CC BY 4.0 license."（<https://www.alliancegenome.org/privacy-warranty-licensing>）。引用：Alliance of Genome Resources Consortium, *Genetics* 2024;227(1):iyae049，PMID 38552170（PubMed 核实）。
+- 文件中每对基因正反各列一次；只保留人类基因在前的行（原样，不交换），共 153,495 对。`IsBestScore` 除 Yes / No 外还有 `Yes_Adjusted`，含义文件中未说明，原样保存、不解读。
+- **证据级别**：同源关系是【计算预测】（每行列出哪些算法一致）。`compound_model_ageing_genes` = 化合物 → 人类靶点 → 预测的同源基因 → GenAge 模式生物基因，是建立在预测上的【统计关联】。
+- GenAge 模式生物基因 `longevity influence` 原文定义（help.html）：Pro-longevity = "genes whose decreased expression (due to knockout, mutations or RNA interference) reduces lifespan and/or whose overexpression extends lifespan"；Anti-longevity = "those whose decreased expression extends lifespan and/or whose overexpression decreases it"。
+- 覆盖：2,205 个 GenAge 模式生物基因中 1,434 个在 Alliance 中有人类同源基因（物种内精确符号）：酵母 611/911、线虫 564/889、果蝇 128/202、小鼠 130/136；裂殖酵母、柄孢霉等不在 Alliance 中。
+- 结果：39 个化合物经同源基因连到 GenAge 模式生物基因；其中在对应物种做过实验的例子：pictilisib（PI3K 抑制剂）→ 线虫 age-1（Anti-Longevity）；石杉碱甲（huperzine A，乙酰胆碱酯酶抑制剂）→ ACHE → 线虫 ace-1；维生素 D3 → VDR → 线虫 daf-12（只有 3/9 个算法支持，弱）。这些都是值得查原文的【科学假设】线索。
+
 ### 当前结果（2026-12-10 快照）
 - 142 个有人类靶点基因的化合物中，47 个至少有一个靶点被 GenAge 人类（31 个化合物）或 CellAge（36 个）收录；涉及 248 个靶点基因中的 16 个 GenAge 基因、26 个 CellAge 基因【事实：两份数据库各自的记录】。最多的是 PTGS2（COX-2，9 个非甾体抗炎药，GenAge `putative`，CellAge `Induces`）、NR3C1（糖皮质激素受体，7 个）。
-- **证据级别**：化合物靶点与衰老基因的重叠是【统计关联】，不说明化合物通过这个基因延长寿命；"抑制一个促进细胞衰老的基因可能延缓衰老"是【科学假设】，平台不做方向推断。ChEMBL 靶点是人类蛋白，而 DrugAge 大多数实验在线虫、果蝇里做；模式生物中的同源基因**没有映射**，所以 GenAge 模式生物基因暂不与化合物关联。
+- **证据级别**：化合物靶点与衰老基因的重叠是【统计关联】，不说明化合物通过这个基因延长寿命；"抑制一个促进细胞衰老的基因可能延缓衰老"是【科学假设】，平台不做方向推断。ChEMBL 靶点是人类蛋白，而 DrugAge 大多数实验在线虫、果蝇里做；模式生物中的同源基因用 Alliance 的预测映射（见上节）。
 - DrugAge 的 35 个物种（按不区分大小写计）中 10 个在 AnAge 有记录，覆盖 3,441 条中的 3,118 条记录。没找到的大多是 AnAge 未收录的无脊椎动物（轮虫、蚊、其他果蝇物种等）；DrugAge 的 "Canis lupus familiaris" 在 AnAge 写作 "Canis familiaris"，属于同义名，**不自动匹配**。
 - DrugAge 有 3 个物种存在大小写不同的写法（"Mus Musculus" / "Mus musculus" 等），视图按不区分大小写合并并列出原文写法。
 - AnAge 数据文件 4,645 行，release.html 写 "Number of entries: 4,671"，相差 26 行，原因未知，如实记录。

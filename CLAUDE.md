@@ -13,7 +13,7 @@
 ## 命令
 ```bash
 uv sync
-uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc | fetch-structures | fetch-hagr
+uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc | fetch-structures | fetch-hagr | fetch-alliance
 uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck | review | structures | genes
 uv run pytest                 # 全部测试；-m realdata 仅跑真实数据测试
 uv run ruff check src app tests
@@ -55,6 +55,6 @@ uv run streamlit run app/streamlit_app.py
 - DrugAge 的 `avg_lifespan_change_pct = 0` 且不显著时，常常只表示"不显著"，不是测得 0%（交叉核对 11 条已证实），不要把它当测量值用。
 - 人工复核：每条结论必须附原文引文（`source` = PMC<id> / PMID<id> / MPD_ITP1；外部查询用 `url` + `observed` + 日期）；AI 起草的条目 `reviewer = "ai_drafted"`，只有用户确认后才改为 `user_confirmed`。复核不覆盖不同的自动匹配。PMC 网页有人机验证，不绕过，只用 E-utilities。
 - 复现检查的发表值必须从原文照录并注明表号和 URL；对不上时如实记录，不调参数去"凑"数字。
-- 衰老基因：化合物靶点与 GenAge / CellAge 的重叠是统计关联，不推断作用方向；基因符号和物种名只做精确匹配（同义名不自动匹配）；未做同源基因映射前，不把模式生物 GenAge 基因与人类靶点关联。HAGR 只按需下载官方数据文件，不爬网页。
+- 衰老基因：化合物靶点与 GenAge / CellAge 的重叠是统计关联，不推断作用方向；基因符号和物种名只做精确匹配（同义名不自动匹配）；模式生物 GenAge 基因只经 Alliance 预测的同源基因（`sources/alliance.py`，计算预测）与人类靶点关联，并标注为预测。HAGR 只按需下载官方数据文件，不爬网页。
 - 隐私：不向外部服务发送用户个人信息（NCBI 邮箱为可选的环境变量）。
 - 每个开发任务都要有可独立运行的测试；提交前运行 `ruff` 和 `pytest`。

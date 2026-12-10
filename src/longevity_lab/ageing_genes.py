@@ -10,6 +10,8 @@ Tables (always created; empty when ``fetch-hagr`` has not been run):
 Views:
 * ``compound_ageing_genes`` - DrugAge compound -> curated ChEMBL mechanism -> **human** target
   gene -> GenAge human / CellAge annotation (exact HGNC symbol match only)
+* ``compound_model_ageing_genes`` - DrugAge compound -> human target gene -> Alliance-predicted
+  ortholog -> GenAge model-organism gene (with whether the compound was tested in that species)
 * ``drugage_species_longevity`` - DrugAge species -> AnAge maximum longevity (exact
   "Genus species" match, case-insensitive)
 
@@ -17,7 +19,9 @@ Evidence level: GenAge / CellAge / AnAge entries are **curated** (HAGR). A compo
 curated target is a GenAge / CellAge gene is a **statistical association layer at best**: it
 says the target is listed as ageing- or senescence-related, not that the compound changes
 ageing through it, nor in which direction. GenAge model-organism genes are not linked to
-compound targets: that would need orthology mapping, which is not done.
+compound targets directly; the link goes through Alliance orthology (``human_orthologs``, a
+**computational prediction**) - so ``compound_model_ageing_genes`` is an association built on a
+prediction, two steps away from evidence that the compound acts through that gene.
 
 GenAge "why" codes (verbatim from https://genomics.senescence.info/help.html, 2026-12-10) are
 in ``WHY_CODES``.
@@ -34,7 +38,7 @@ import pandas as pd
 
 from longevity_lab import config
 from longevity_lab.provenance import list_snapshots, read_jsonl, read_manifest, verify_checksums
-from longevity_lab.sources import chembl, hagr
+from longevity_lab.sources import alliance, chembl, hagr
 from longevity_lab.validate import CheckResult
 
 HELP_URL = "https://genomics.senescence.info/help.html"
@@ -54,6 +58,13 @@ WHY_CODES = {  # GenAge human: "main reason for inclusion in the database" (help
     "downstream": "Evidence showing the gene product to act downstream of a pathway, "
                   "mechanism, or other gene product linked to ageing",
     "putative": "Indirect or inconclusive evidence linking the gene product to ageing",
+}
+
+LONGEVITY_INFLUENCE = {  # GenAge model organisms, verbatim from help.html (2026-12-10)
+    "Pro-Longevity": "genes whose decreased expression (due to knockout, mutations or RNA "
+                     "interference) reduces lifespan and/or whose overexpression extends lifespan",
+    "Anti-Longevity": "those whose decreased expression extends lifespan and/or whose "
+                      "overexpression decreases it",
 }
 
 SCHEMAS: dict[str, dict[str, str]] = {
@@ -82,6 +93,11 @@ SCHEMAS: dict[str, dict[str, str]] = {
     "target_component_genes": {
         "target_chembl_id": "string", "accession": "string", "gene_symbol": "string",
         "target_organism": "string"},
+    "human_orthologs": {
+        "source_row": "int64", "human_gene_id": "string", "human_symbol": "string",
+        "ortholog_species": "string", "ortholog_gene_id": "string", "ortholog_symbol": "string",
+        "algorithms": "string", "algorithms_match": "Int64", "out_of_algorithms": "Int64",
+        "is_best_score": "string", "is_best_rev_score": "string", "snapshot_id": "string"},
 }
 
 VIEWS = {
@@ -104,6 +120,28 @@ VIEWS = {
                           string_agg(DISTINCT senescence_effect, '; ') AS senescence_effects,
                           string_agg(DISTINCT senescence_type, '; ') AS senescence_types
                    FROM cellage GROUP BY gene_symbol) c ON c.gene_symbol = t.gene_symbol""",
+    # compound -> human target gene -> predicted ortholog -> GenAge model-organism gene
+    "compound_model_ageing_genes": """
+        WITH t AS (
+            SELECT DISTINCT p.compound_key, p.pubchem_title, p.action_type, g.gene_symbol
+            FROM compound_target_proteins p
+            JOIN target_component_genes g
+              ON g.target_chembl_id = p.target_chembl_id AND g.accession = p.accession
+            WHERE g.target_organism = 'Homo sapiens'),
+        tested AS (
+            SELECT compound_key, lower(trim(species)) AS species_key, count(*) AS n_records
+            FROM drugage GROUP BY ALL)
+        SELECT t.compound_key, t.pubchem_title, t.action_type, t.gene_symbol AS human_gene,
+               o.ortholog_species, o.ortholog_symbol, o.ortholog_gene_id, o.algorithms_match,
+               o.out_of_algorithms, o.is_best_score, o.is_best_rev_score,
+               m.genage_id, m.longevity_influence, m.lifespan_effect,
+               m.avg_lifespan_change_max_obsv_raw,
+               coalesce(x.n_records, 0) AS n_drugage_records_in_species
+        FROM t
+        JOIN human_orthologs o ON o.human_symbol = t.gene_symbol
+        JOIN genage_models m ON m.organism = o.ortholog_species AND m.symbol = o.ortholog_symbol
+        LEFT JOIN tested x ON x.compound_key = t.compound_key
+                          AND x.species_key = lower(o.ortholog_species)""",
     "drugage_species_longevity": """
         SELECT d.species_spellings, d.n_records, d.n_compounds, a.species_name AS anage_species,
                a.hagrid, a.common_name, a.class, a.max_longevity_yrs, a.data_quality,
@@ -199,12 +237,33 @@ def load(ann_snapshots: list[dict], drugage_species: pd.Series | None = None) ->
     tg = target_genes(config.raw_dir("chembl") / ch_id if ch_id else None)
     tables = {t: conform(t, None) for t in SCHEMAS}
     tables["target_component_genes"] = conform("target_component_genes", tg)
+    used: list[dict[str, Any]] = []
+    al = list_snapshots(config.raw_dir(alliance.SOURCE))
+    if al:
+        am = read_manifest(al[-1])
+        bad = verify_checksums(al[-1], am)
+        res.append(CheckResult("alliance.checksums", "error", not bad,
+                               "Alliance orthology file matches its recorded SHA-256" if not bad
+                               else "; ".join(bad)))
+        try:
+            orth = alliance.read_human_pairs(al[-1]).assign(snapshot_id=al[-1].name)
+            tables["human_orthologs"] = conform("human_orthologs", orth)
+            h = am.get("file_header", {})
+            res.append(CheckResult(
+                "alliance.orthologs", "info", True,
+                f"{len(orth)} human -> model-organism ortholog pairs (Alliance "
+                f"{h.get('Alliance Database Version')}, filter {h.get('Orthology Filter')}; "
+                "computational predictions)"))
+        except alliance.FetchError as e:
+            res.append(CheckResult("alliance.columns", "error", False, str(e)))
+        used.append({"source": alliance.SOURCE, "snapshot_id": al[-1].name,
+                     "manifest_json": json.dumps(am, ensure_ascii=False)})
     snaps = list_snapshots(config.raw_dir(hagr.SOURCE))
     if not snaps:
         res.append(CheckResult("hagr.data", "info", True,
                                "GenAge / CellAge / AnAge not fetched (run `longevity-lab "
                                "fetch-hagr`)"))
-        return AgeingGenes(tables, [], res)
+        return AgeingGenes(tables, used, res)
     snap = snaps[-1]
     m = read_manifest(snap)
     problems = verify_checksums(snap, m)
@@ -255,6 +314,17 @@ def load(ann_snapshots: list[dict], drugage_species: pd.Series | None = None) ->
                            "gene are comma-separated; definitions from " + HELP_URL + ")"
                            if not unknown else f"undocumented 'why' codes: {unknown}",
                            len(unknown)))
+    orth = tables["human_orthologs"]
+    if not orth.empty:
+        gm = tables["genage_models"]
+        key = orth["ortholog_species"] + "\t" + orth["ortholog_symbol"]
+        has = gm[(gm["organism"] + "\t" + gm["symbol"]).isin(set(key))]
+        per = ", ".join(f"{o} {int((has['organism'] == o).sum())}/{int(n)}"
+                        for o, n in gm["organism"].value_counts().items())
+        res.append(CheckResult(
+            "alliance.genage_models", "info", True,
+            f"{len(has)}/{len(gm)} GenAge model-organism genes have a predicted human ortholog "
+            f"(exact symbol within species): {per}. Species not in Alliance have none."))
     if drugage_species is not None and not tables["anage"].empty:
         names = set(tables["anage"]["species_name"].str.casefold())
         spell = drugage_species.dropna().str.strip()
@@ -268,5 +338,6 @@ def load(ann_snapshots: list[dict], drugage_species: pd.Series | None = None) ->
             + (f"; not found: {', '.join(missing)}" if missing else "")
             + (f"; DrugAge spells {len(variants)} species with different capitalisation: "
                + ", ".join(variants) if variants else ""), len(missing)))
-    return AgeingGenes(tables, [{"source": hagr.SOURCE, "snapshot_id": snap.name,
-                                 "manifest_json": json.dumps(m, ensure_ascii=False)}], res)
+    return AgeingGenes(tables, used + [{"source": hagr.SOURCE, "snapshot_id": snap.name,
+                                        "manifest_json": json.dumps(m, ensure_ascii=False)}],
+                       res)
