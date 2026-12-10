@@ -90,6 +90,14 @@ fetch-hagr ──► hagr 快照（4 个官方 zip 原样保存 + 白名单成�
 fetch-alliance ──► alliance 快照（同源基因 tsv.gz 原样保存）─► human_orthologs ─► 视图 compound_model_ageing_genes
 ```
 
+### 第五阶段：化学信息学
+
+```
+pubchem_structure 快照 ──fetch-descriptors──► pubchem_descriptors 快照（PubChem 计算性质）
+        build: chemistry.load（RDKit；只用可用的分析结构）
+               ─► compound_descriptors / compound_similarity / chemical_space
+```
+
 ## 数据库表
 
 | 表 | 内容 |
@@ -119,6 +127,9 @@ fetch-alliance ──► alliance 快照（同源基因 tsv.gz 原样保存）�
 | 视图 `compound_model_ageing_genes` | 化合物 → 人类靶点 → 同源基因 → GenAge 模式生物基因，以及该化合物在该物种中的 DrugAge 记录数 |
 | `target_component_genes` | ChEMBL 靶点组分 → HGNC 基因符号（`GENE_SYMBOL`）及靶点物种 |
 | 视图 `compound_ageing_genes` / `drugage_species_longevity` | 化合物 → 人类靶点基因 → GenAge / CellAge（精确符号）；DrugAge 物种 → AnAge 最长寿命 |
+| `compound_descriptors` | RDKit 描述符（分子量、cLogP、TPSA、氢键、可旋转键、环、Fsp3、电荷、Murcko 骨架、Lipinski 违反数）与 PubChem 计算值并列 |
+| `compound_similarity` | 每个化合物的 10 个最近邻（Morgan r=2 / 2048 位，Tanimoto），是否同骨架 |
+| `chemical_space` | 描述符 PCA 的二维坐标 |
 | `curation_aliases` | ITP 文件组别代号 → MPD 对照表代号或化合物名称（人工复核） |
 
 ## 扩展点

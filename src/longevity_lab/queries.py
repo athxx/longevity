@@ -431,3 +431,23 @@ def compound_model_ageing_genes(con, tested_only: bool = False) -> pd.DataFrame:
     if tested_only:
         sql += " WHERE n_drugage_records_in_species > 0"
     return con.execute(sql + " ORDER BY pubchem_title, human_gene, ortholog_species").df()
+
+
+def compound_descriptors(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM compound_descriptors ORDER BY compound_name").df()
+
+
+def similar_compounds(con, compound_name: str) -> pd.DataFrame:
+    """Nearest structural neighbours, with each neighbour's DrugAge record count."""
+    return con.execute("""
+        SELECT s.rank, s.neighbour_name, round(s.tanimoto, 3) AS tanimoto, s.same_scaffold,
+               (SELECT count(*) FROM drugage d WHERE d.compound_key = s.neighbour_key)
+                   AS n_drugage_records
+        FROM compound_similarity s WHERE s.compound_name = ? ORDER BY s.rank""",
+                       [compound_name]).df()
+
+
+def chemical_space(con) -> pd.DataFrame:
+    return con.execute("""SELECT c.*, d.mol_wt, d.clogp, d.tpsa, d.murcko_scaffold
+                          FROM chemical_space c JOIN compound_descriptors d USING (compound_key)
+                          ORDER BY compound_name""").df()

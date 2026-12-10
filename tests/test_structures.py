@@ -276,3 +276,36 @@ def test_pubchem_structure_fetch_and_parse(tmp_path):
     assert d["names"] == {"TEST_wrong": [99000013]} and d["inchikeys"] == {K["right"]: []}
     assert "mixture" in d["descriptions"][99000006]
     assert d["properties"][99000011]["Title"] == "TEST salt"
+
+
+# ---------------------------------------------------------------- DrugAge-name check
+
+def test_name_check_classifies_synonym_matches():
+    c = ci()
+    c["title_matches"] = [False, True, False, True, True, False, None]
+    struct = {**STRUCT, "names": {"TEST_salt hydrochloride": [99000031],   # other skeleton
+                                  "TEST_wrong": [99000013]}}            # same as review CID
+    struct["properties"] = {**STRUCT["properties"], 99000031: {
+        "Title": "TEST other", "InChIKey": "ZZZZZZZZZZZZZZ-UHFFFAOYSA-N"}}
+    res = S.evaluate(c, LINKS, CHEMBL, struct, None, papers={})
+    t = table(res)
+    assert t.loc["test_salt", "name_check"] == "points_elsewhere"
+    assert t.loc["test_single", "name_check"] == "title_matches"
+    assert t.loc["test_wrong", "name_check"] == "points_elsewhere"  # lookup -> 99000013 != 99000003
+    assert t.loc["test_mix", "name_check"] == "from_name_lookup"    # not independent
+    assert t.loc["test_none", "name_check"] == "not_applicable"
+    q = checks(res)["structures.review_queue"]
+    assert "TEST_salt hydrochloride" in q.message and "TEST_mixture" in q.message
+    # same skeleton (InChIKey first block) is benign: not queued
+    struct["properties"][99000031]["InChIKey"] = K["parent"][:14] + "-XXXXXXXXSA-N"
+    t2 = table(S.evaluate(c, LINKS, CHEMBL, struct, None, papers={}))
+    assert t2.loc["test_salt", "name_check"] == "same_skeleton"
+    assert S.names_to_check(c) == ["TEST_mixture", "TEST_salt hydrochloride", "TEST_wrong"]
+
+
+def test_title_normalisation_keeps_primes_and_signs():
+    from longevity_lab.sources.pubchem import _norm
+
+    assert _norm("TEST 3,4'-diol") != _norm("TEST 3',4'-diol")
+    assert _norm("(+)-TEST") != _norm("(-)-TEST")
+    assert _norm("TEST-alpha  Acid") == _norm("test alpha acid")

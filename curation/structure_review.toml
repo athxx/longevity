@@ -19,7 +19,16 @@
 # Download what the evidence needs with `fetch-structures` and `fetch-pmc`.
 #
 # decision: use_cid (analysis structure = analysis_cid) | exclude (no structure for analysis)
-# reviewer: ai_drafted until a person confirms -> user_confirmed
+# reviewer: ai_drafted -> ai_rechecked (independent second AI pass, corrections applied) ->
+#           user_confirmed (only after a person checks it)
+#
+# Mixture / class rule (applied the same way everywhere):
+# * members differ only in stereo / double-bond geometry / tautomer (same skeleton, same
+#   InChIKey first block): keep one representative structure, say so in the explanation;
+# * members have different skeletons (homologues, positional isomers, classes such as
+#   "vitamin E" or "phosphatidylserine", extracts, polymers, proteins): exclude.
+# conclusion synonym_match_unverified = a code name PubChem lists as a synonym of exactly one
+# record; kept, but it could not be checked against the paper text.
 
 # ------------------------------------------------------------------ wrong or unsuitable CIDs
 
@@ -31,7 +40,7 @@ conclusion = "drugage_cid_wrong"
 decision = "use_cid"
 analysis_cid = 6287
 explanation = "DrugAge 给 L-缬氨酸的 CID 24900695 是一个分子式为 C25H32FN5O3 的完全不同的分子（缬氨酸是 C5H11NO2）。PubChem 按名称 L-valine 查到 CID 6287；ChEMBL 匹配到的 VALINE 结构在 PubChem 中也是 CID 6287。改用 6287。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "DRUGAGE"
@@ -64,16 +73,16 @@ value = [6287, 6971018, 88733505]
 [[review]]
 id = "S02"
 compound_name = "Silymarin"
-issue = "wrong_cid"
-conclusion = "drugage_cid_wrong"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
 decision = "exclude"
-explanation = "这条 DrugAge 记录引用的论文研究的是 2,3-脱氢水飞蓟宾 A/B（DHS A/B，水飞蓟素中的次要成分），不是水飞蓟素本身。DrugAge 给的 CID 44147684 是水飞蓟宾的一个异构体（C25H22O10），既不是论文测的化合物，也不能代表水飞蓟素（多种黄酮木脂素的混合物）。不用于结构分析。"
-reviewer = "ai_drafted"
+explanation = "水飞蓟素（silymarin）是从水飞蓟中提取的多种黄酮木脂素的混合物。所引论文同时测了水飞蓟素本身和它的各个成分（DrugAge 对这些成分有单独的条目），并认为其中的 2,3-脱氢水飞蓟宾 A/B 是活性成分。DrugAge 给的 CID 44147684 只是水飞蓟宾的一个异构体（C25H22O10），不能代表整个混合物。不用于结构分析。（第二遍复核更正：初稿误以为这两条记录测的是脱氢水飞蓟宾而不是水飞蓟素。）"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PAPER"
 paper = "PMID28039083"
-quote = "Here we analyze the role of 2,3-dehydrosilybin A/B (DHS A/B), a minor component of silymarin"
+quote = "Our results identify DHS A/B as the active component of silymarin extract"
 [[review.evidence]]
 source = "DRUGAGE"
 compound_name = "Silymarin"
@@ -95,7 +104,7 @@ issue = "extract"
 conclusion = "name_is_extract"
 decision = "exclude"
 explanation = "人参提取物是成分复杂的植物提取物，自动名称匹配却得到单一化合物人参皂苷 Ro（CID 11815492）。所引论文用的是红参补剂 / 人参本身。提取物没有单一结构，不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_CID"
@@ -118,7 +127,7 @@ issue = "extract"
 conclusion = "name_is_extract"
 decision = "exclude"
 explanation = "箭毒（curare）是南美植物毒素提取物的统称，筒箭毒碱是其主要活性成分。DrugAge 给的 CID 是筒箭毒碱氯化物，但所引论文用的是 curare 本身（按百分比浓度给药），没有说明是纯化的筒箭毒碱。成分不确定，不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PAPER"
@@ -141,7 +150,7 @@ issue = "wrong_cid"
 conclusion = "uncertain"
 decision = "exclude"
 explanation = "见 drugage_itp_review.toml R16：论文的名称是 benzothiazole（DrugAge 关联到 CID 18874），但同一句的 CAS 号 835-64-3 在 PubChem 中是 benzoxazole（CID 13269）。实际用的是哪一种无法确定，不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "DRUGAGE"
@@ -168,7 +177,7 @@ issue = "wrong_cid"
 conclusion = "uncertain"
 decision = "exclude"
 explanation = "见 drugage_itp_review.toml R17：DrugAge 的名称是雌三醇（CID 5756）的同义名，论文写的是 16α-hydroxyestriol，在 PubChem 中查不到。论文用的是否就是雌三醇无法确定，不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "DRUGAGE"
@@ -197,7 +206,7 @@ issue = "mixture"
 conclusion = "mixture_no_single_structure"
 decision = "exclude"
 explanation = "短杆菌肽（gramicidin）是几种抗菌肽的混合物，DrugAge 给的 CID 只是其中一种结构。不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "DRUGAGE"
@@ -215,7 +224,7 @@ issue = "mixture"
 conclusion = "mixture_no_single_structure"
 decision = "exclude"
 explanation = "Lovaza 是处方级鱼油（ω-3 脂肪酸乙酯，主要是 EPA 乙酯和 DHA 乙酯）。PubChem 记录本身就由这两个组分构成。混合物，不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PAPER"
@@ -243,7 +252,7 @@ issue = "mixture"
 conclusion = "mixture_no_single_structure"
 decision = "exclude"
 explanation = "ω-6 脂肪酸是一类脂肪酸，不是单一分子；PubChem 记录由花生四烯酸和亚油酸两个组分构成。不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -264,8 +273,8 @@ compound_name = "Butylated hydroxyanisole"
 issue = "mixture"
 conclusion = "mixture_no_single_structure"
 decision = "exclude"
-explanation = "丁基羟基茴香醚（BHA）的 PubChem 记录由两种位置异构体组成（2-叔丁基和 3-叔丁基-4-羟基茴香醚）。论文没有说明用的是哪种异构体。混合物，不用于结构分析。"
-reviewer = "ai_drafted"
+explanation = "丁基羟基茴香醚（BHA）的 PubChem 记录由两种位置异构体组成（2-叔丁基和 3-叔丁基-4-羟基茴香醚）。两种异构体的骨架（取代基位置）不同，按本文件的混合物规则不用于结构分析。（第二遍复核更正：删去了初稿中没有原文依据的'论文没有说明用的是哪种异构体'。）"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -289,7 +298,7 @@ issue = "polymer"
 conclusion = "polymer_no_structure"
 decision = "exclude"
 explanation = "司维拉姆是交联聚合物（用于结合磷酸盐的药物）。PubChem 记录只列出两种单体（环氧氯丙烷和烯丙胺），不是一个小分子结构。不用于结构分析。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -320,7 +329,7 @@ conclusion = "salt_main_component"
 decision = "use_cid"
 analysis_cid = 1647
 explanation = "β-氨基丙腈富马酸盐：组分是 β-氨基丙腈和富马酸（成盐用的酸）。PubChem 没有登记母体化合物，按组分取 β-氨基丙腈。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -345,7 +354,7 @@ conclusion = "salt_main_component"
 decision = "use_cid"
 analysis_cid = 4039
 explanation = "DrugAge 的名称就是甲氯芬酯（meclofenoxate）的化学名，但给的 CID 是它与焦谷氨酸形成的盐。按组分取甲氯芬酯。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -370,7 +379,7 @@ conclusion = "salt_main_component"
 decision = "use_cid"
 analysis_cid = 3675
 explanation = "苯乙肼硫酸盐：组分是苯乙肼和硫酸。按组分取苯乙肼。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -390,7 +399,7 @@ conclusion = "salt_main_component"
 decision = "use_cid"
 analysis_cid = 5078
 explanation = "利扎曲普坦苯甲酸盐：组分是利扎曲普坦和苯甲酸。按组分取利扎曲普坦。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_COMPONENTS"
@@ -417,7 +426,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 135398735
 explanation = "DrugAge 给的 CID 5381226 分子式相同，但在 PubChem 中没有名称。PubChem 按名称 rifampicin 查到 CID 135398735，ChEMBL 的利福平结构在 PubChem 中也是这个 CID。改用 135398735。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "DRUGAGE"
@@ -450,7 +459,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 135191
 explanation = "PubChem（D-木糖，环状吡喃糖形式）和 ChEMBL（开链醛式 D-木糖）是同一种糖的两种形式——糖在水溶液中会在环状和开链形式之间互相转化。保留 DrugAge 给的 PubChem 记录。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_CID"
@@ -476,11 +485,11 @@ value = "aldehydo-D-Xylose"
 id = "S18"
 compound_name = "Rebaudioside A"
 issue = "representation"
-conclusion = "uncertain"
+conclusion = "other_database_differs"
 decision = "use_cid"
 analysis_cid = 6918840
-explanation = "PubChem 中名为 Rebaudioside A 的记录（CID 6918840）与 ChEMBL 的 REBAUDIOSIDE A 分子式相同，但连接方式（InChIKey 第一段）不同，ChEMBL 的结构在 PubChem 中是一个没有正式名称的记录。两个数据库至少有一个画错了糖链连接位置。暂用 PubChem 按名称给出的记录，但结构不确定。"
-reviewer = "ai_drafted"
+explanation = "PubChem 中名为 Rebaudioside A 的记录（CID 6918840）与 ChEMBL 的 REBAUDIOSIDE A 分子式相同、连接方式不同。用 RDKit 解析两者：PubChem 的结构中与甾体骨架相连的葡萄糖上再连两个葡萄糖（2 位和 3 位，分支三糖），ChEMBL 的是三个葡萄糖首尾相连的直链。PubChem 记录说明写明这个三糖是 beta-D-Glcp-(1->2)-[beta-D-Glcp-(1->3)]-beta-D-Glcp（分支），与 PubChem 结构一致，所以 ChEMBL 的画法有误。使用 PubChem 记录。（第二遍复核：初稿结论为'不确定'，经 RDKit 解析和 PubChem 说明更正。）"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_NAME"
@@ -506,6 +515,10 @@ cid = 44564215
 field = "MolecularFormula"
 value = "C44H70O23"
 
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 6918840
+quote = "beta-D-Glcp-(1->2)-[beta-D-Glcp-(1->3)]-beta-D-Glcp"
 [[review]]
 id = "S19"
 compound_name = "Doxycycline"
@@ -514,7 +527,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 54671203
 explanation = "四环素类分子有多个可以互相转化的'互变异构体'写法（氢原子和双键位置不同）。PubChem 按名称 doxycycline 给出的就是这个记录；ChEMBL 用另一种写法，这种写法在 PubChem 中查不到。分子式相同。保留 PubChem 记录；注意氢键供体数等描述符会随写法变化。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_NAME"
@@ -543,7 +556,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 54671203
 explanation = "盐酸多西环素的 PubChem 母体就是多西环素 CID 54671203；与 ChEMBL 的差别是互变异构体写法，见 S19。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_PARENT"
@@ -562,7 +575,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 54675783
 explanation = "同 S19：PubChem 按名称 minocycline 给出这个记录；ChEMBL 用另一种互变异构体写法（在 PubChem 中查不到），分子式相同。保留 PubChem 记录。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_NAME"
@@ -591,7 +604,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 54675783
 explanation = "盐酸米诺环素的 PubChem 母体就是米诺环素 CID 54675783；见 S21。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_PARENT"
@@ -606,7 +619,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 54680690
 explanation = "盐酸地美环素的 PubChem 母体是地美环素 CID 54680690（PubChem 按名称给出的也是它）；ChEMBL 用另一种互变异构体写法（在 PubChem 中查不到）。见 S19。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_PARENT"
@@ -629,7 +642,7 @@ conclusion = "same_compound_other_representation"
 decision = "use_cid"
 analysis_cid = 54675776
 explanation = "盐酸四环素的 PubChem 母体是四环素 CID 54675776（PubChem 按名称给出的也是它）；ChEMBL 用另一种互变异构体写法（在 PubChem 中查不到）。见 S19。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_PARENT"
@@ -652,7 +665,7 @@ conclusion = "stereo_differs"
 decision = "use_cid"
 analysis_cid = 441074
 explanation = "PubChem 给硫酸奎尼丁的母体 CID 5953 只部分标明了立体构型。奎尼丁和奎宁是同一骨架的不同立体异构体，药理作用不同，所以立体构型很重要。ChEMBL 的奎尼丁结构（立体构型完整）在 PubChem 中是 CID 441074 'Quinidine'。改用 441074。"
-reviewer = "ai_drafted"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "PUBCHEM_PARENT"
@@ -685,8 +698,8 @@ issue = "stereo"
 conclusion = "stereo_differs"
 decision = "use_cid"
 analysis_cid = 5282199
-explanation = "DrugAge 给的 CID 是替普瑞酮（teprenone，即香叶基香叶基丙酮的药品名）。PubChem 写明替普瑞酮是 5E 和 5Z 两种几何异构体 3:2 的混合物，而这个记录只画出了其中一种。骨架相同，保留；但双键构型不代表实际用药。"
-reviewer = "ai_drafted"
+explanation = "DrugAge 给的 CID 5282199 的 PubChem 记录说明写明它是 5E 和 5Z 两种几何异构体 3:2 的混合物（即药品替普瑞酮），而结构只画出了全 E 的一种。论文摘要没有说明用的是替普瑞酮混合物还是单一异构体。骨架相同，按混合物规则保留一个代表结构；双键构型不代表实际用药。（第二遍复核：删去了初稿中'论文用的就是替普瑞酮'这一没有原文依据的推断。）"
+reviewer = "ai_rechecked"
 reviewed_on = "2026-12-10"
 [[review.evidence]]
 source = "DRUGAGE"
@@ -700,3 +713,1221 @@ quote = "it is a mixture of 5E- and 5Z-geoisomers in a 3:2 ratio"
 source = "PAPER"
 paper = "PMID33788371"
 quote = "Four other interventions were tested in males and females: nicotinamide riboside, candesartan cilexetil, geranylgeranylacetone, and MIF098."
+
+# ------------------------------------------------------------------ second pass (2026-12-10):
+# compounds found by the independent recheck and by the DrugAge-name check (structures.name_check)
+
+[[review]]
+id = "S27"
+compound_name = "4-hydroxyphenyl-N-tert-butylnitrone"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 10241693
+explanation = "PubChem 中以这个名称登记的记录（CID 10241693）把分子画成 N-羟基-醌甲基化物的互变异构体写法，而不是常见的硝酮写法（C=N⁺–O⁻）。两种写法分子式相同、是同一物质；保留，但氢键供体数等描述符会随写法变化（第二遍复核发现）。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 10241693
+field = "Title"
+value = "4-hydroxyphenyl-N-tert-butylnitrone"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 10241693
+field = "SMILES"
+value = "CC(C)(C)N(C=C1C=CC(=O)C=C1)O"
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 10241693
+quote = "Alpha-(4-hydroxyphenyl)-N-tert-butylnitrone is a nitrone"
+[[review]]
+id = "S28"
+compound_name = "Tiliroside"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "use_cid"
+analysis_cid = 5320686
+explanation = "DrugAge 给的 CID 20316625 是一种偶氮磷酸酯（C17H21N2O4P），与椴树苷（tiliroside，一种山柰酚糖苷，C30H26O13）完全不同。PubChem 按名称 tiliroside 查到 CID 5320686。改用 5320686。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Tiliroside"
+value = 20316625
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 20316625
+field = "MolecularFormula"
+value = "C17H21N2O4P"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Tiliroside"
+value = [5320686]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5320686
+field = "Title"
+value = "Tiliroside"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5320686
+field = "MolecularFormula"
+value = "C30H26O13"
+
+[[review]]
+id = "S29"
+compound_name = "PropanthelineBromide"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "use_cid"
+analysis_cid = 4934
+explanation = "DrugAge 中名称写成 'PropanthelineBromide'（缺空格）的条目给的 CID 12305536 是 comanic acid（C6H4O4），不是溴丙胺太林。PubChem 按这个名称查到 CID 9279（溴丙胺太林），其母体化合物是 CID 4934（丙胺太林阳离子），与 DrugAge 中另一条 'Propantheline Bromide' 的处理一致。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "PropanthelineBromide"
+value = 12305536
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 12305536
+field = "Title"
+value = "Comanic Acid"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "PropanthelineBromide"
+value = [9279]
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 9279
+value = 4934
+
+[[review]]
+id = "S30"
+compound_name = "para-topolin"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "use_cid"
+analysis_cid = 9964771
+explanation = "DrugAge 给的 CID 101234914 是对-托泊林的 9-葡萄糖苷（C18H21N5O6），不是游离的对-托泊林（一种细胞分裂素，C12H11N5O）。PubChem 按名称 para-topolin 查到 CID 9964771（C12H11N5O）。改用 9964771。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "para-topolin"
+value = 101234914
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 101234914
+field = "MolecularFormula"
+value = "C18H21N5O6"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "para-topolin"
+value = [9964771]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9964771
+field = "MolecularFormula"
+value = "C12H11N5O"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID29255944"
+quote = "we examined effects of natural cytokinin bases on the model nematode Caenorhabditis elegans"
+
+[[review]]
+id = "S31"
+compound_name = "Nicotinamide mononucleotide"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "use_cid"
+analysis_cid = 14180
+explanation = "DrugAge 给的 CID 16219737（一个试剂商记录，标题是 beta-Nicotinamide mononucleotide）分子式是 C13H19N2O6P，而烟酰胺单核苷酸（NMN）是 C11H15N2O8P，结构对不上。PubChem 按名称查到 CID 14180（C11H15N2O8P）。改用 14180。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Nicotinamide mononucleotide"
+value = 16219737
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 16219737
+field = "MolecularFormula"
+value = "C13H19N2O6P"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Nicotinamide mononucleotide"
+value = [14180]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 14180
+field = "MolecularFormula"
+value = "C11H15N2O8P"
+
+[[review]]
+id = "S32"
+compound_name = "Cortexolone maleate"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "DrugAge 给的 CID 6604000 是一种萘磺酰胺类哌嗪化合物（C27H36N4O3S），不是可的索酮（11-脱氧皮质醇，C21 甾体）。可的索酮没有碱性基团，'马来酸盐'这个名称本身也说不通，原始筛选库中的名称和结构哪个正确无法确定（PubChem 中可的索酮是 CID 440707，C21H30O4）。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Cortexolone maleate"
+value = 6604000
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 6604000
+field = "MolecularFormula"
+value = "C27H36N4O3S"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "cortexolone"
+value = [440707]
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID24134630"
+quote = "we screened a library of compounds with known mammalian pharmacology"
+
+[[review]]
+id = "S33"
+compound_name = "Alln"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "DrugAge 给的 CID 6915732 是 D-别糖胺（一种氨基糖）。在化合物筛选库中 'ALLN' 通常指钙蛋白酶抑制剂 I（N-乙酰-亮氨酰-亮氨酰-正亮氨醛，一种肽醛）。PubChem 也把名称 ALLN 关联到 D-别糖胺。论文实际用的是哪一种无法从公开记录确定，不用于结构分析。PubChem 中钙蛋白酶抑制剂 I 是 CID 443118（C20H37N3O4）。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Alln"
+value = 6915732
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 6915732
+field = "Title"
+value = "D-Allosamine"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "ALLN"
+value = [6915732]
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "calpain inhibitor I"
+value = [443118]
+
+[[review]]
+id = "S34"
+compound_name = "PDMP"
+issue = "wrong_cid"
+conclusion = "drugage_cid_wrong"
+decision = "use_cid"
+analysis_cid = 3129
+explanation = "PDMP（1-苯基-2-癸酰氨基-3-吗啉基-1-丙醇，葡糖神经酰胺合成酶抑制剂）分子式是 C23H38N2O3。DrugAge 给的盐的母体 CID 114737 是 C24H40N2O2（1 位是甲基而不是羟基），是另一种分子。PubChem 按 PDMP 的化学名查到 CID 3129（C23H38N2O3）。论文用的是葡糖神经酰胺合成酶抑制剂，与 PDMP 一致。改用 3129。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "PDMP"
+value = 114736
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 114736
+value = 114737
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 114737
+field = "MolecularFormula"
+value = "C24H40N2O2"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "1-phenyl-2-decanoylamino-3-morpholino-1-propanol"
+value = [3129]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 3129
+field = "MolecularFormula"
+value = "C23H38N2O3"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID25437839"
+quote = "Pharmacological inhibitors and small interfering RNAs directed against serine palmitoyl transferase and glucosylceramide synthase"
+
+[[review]]
+id = "S35"
+compound_name = "Pinitol"
+issue = "stereo"
+conclusion = "stereo_differs"
+decision = "use_cid"
+analysis_cid = 164619
+explanation = "DrugAge 给的 CID 164619 在 PubChem 中的标题是 'Ononitol, (+)-'（芒柄花醇），但同一记录的说明写明它是 D-松醇，PubChem 按名称 D-pinitol 查到的也是它；论文说松醇是 D-手性肌醇的 3-甲氧基类似物。所以 CID 本身没有错，只是标题容易误导，而且这个记录有两个立体中心没有标明。保留，注意立体构型不完整。（第二遍复核曾认为 CID 错误；对照 PubChem 记录说明后更正。）"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Pinitol"
+value = 164619
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 164619
+field = "Title"
+value = "Ononitol, (+)-"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "D-pinitol"
+value = [164619]
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID22843669"
+quote = "pinitol, a 3-methoxy analogue of D-chiro-inositol"
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 164619
+quote = "D-pinitol is the D-enantiomer of pinitol"
+[[review]]
+id = "S36"
+compound_name = "3,4'-Dihydroxyflavone"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "DrugAge 给的 CID 145726 是 3',4'-二羟基黄酮（两个羟基都在 B 环），而名称 3,4'-二羟基黄酮是 3 位（C 环）和 4' 位各一个羟基的另一种化合物。PubChem 把名称 3,4'-dihydroxyflavone 也挂在 145726 上。实际测的是哪一种无法确定，不用于结构分析。（这个差别原来被我们的名称比较漏掉了：比较时去掉了撇号，已修正。）"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "3,4'-Dihydroxyflavone"
+value = 145726
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 145726
+field = "Title"
+value = "3',4'-Dihydroxyflavone"
+
+[[review]]
+id = "S37"
+compound_name = "Dihydroxyflavone"
+issue = "mixture"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "名称没有说明两个羟基的位置（二羟基黄酮有很多种）。DrugAge 给的 CID 5393151 是 3,5-二羟基黄酮，无法确认就是实验所用的那一种，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Dihydroxyflavone"
+value = 5393151
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5393151
+field = "Title"
+value = "3,5-Dihydroxyflavone"
+
+[[review]]
+id = "S38"
+compound_name = "Thiazolidine carboxylic acid"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "'噻唑烷羧酸'有 2-羧酸和 4-羧酸（替莫尼酸，timonacic）两种。DrugAge 给的是 2-羧酸（CID 42486），而 PubChem 按这个名称给出的是 4-羧酸 CID 9934。实际用的是哪一种无法确定，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Thiazolidine carboxylic acid"
+value = 42486
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 42486
+field = "Title"
+value = "Thiazolidine-2-carboxylic acid"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Thiazolidine carboxylic acid"
+value = [9934]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9934
+field = "Title"
+value = "Timonacic"
+
+[[review]]
+id = "S39"
+compound_name = "Vitamin E"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "维生素 E 是一类化合物（多种生育酚和生育三烯酚，以及它们的酯）的统称，不是单一分子；DrugAge 的 12 篇论文用的形式可能不同。PubChem 按名称 'Vitamin E' 给出的是一个钙盐记录，DrugAge 给的是 α-生育酚。不用于结构分析；DrugAge 中单独列出的 Gamma-tocopherol 等条目不受影响。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Vitamin E"
+value = 14985
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 14985
+field = "Title"
+value = "alpha-Tocopherol"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Vitamin E"
+value = [69540411]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 69540411
+field = "MolecularFormula"
+value = "C33H54CaO6"
+
+[[review]]
+id = "S40"
+compound_name = "Ivermectin"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "伊维菌素是阿维菌素 B1a 和 B1b 两种同系物的混合物（两者差一个 CH2，骨架不同）。DrugAge 给的 CID 只是 B1a。按本文件的混合物规则（组分骨架不同 → 排除）不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Ivermectin"
+value = 6321424
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 6321424
+field = "Title"
+value = "Ivermectin B1a"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Ivermectin"
+value = []
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 6321424
+quote = "22,23-dihydroavermectin b1a is a component of Ivermectin"
+[[review]]
+id = "S41"
+compound_name = "Bacitracin"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "杆菌肽是多种环肽（A、B1、B2 等）的混合物，DrugAge 给的 CID 只是杆菌肽 A。按混合物规则不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Bacitracin"
+value = 56679083
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 56679083
+field = "Title"
+value = "Bacitracin A"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Bacitracin"
+value = [10909430]
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 10909430
+quote = "It is the major component of bacitracin"
+[[review]]
+id = "S42"
+compound_name = "Benzalkonium chloride"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "苯扎氯铵是烷基链长度不同（C8–C18）的一系列季铵盐的混合物。名称匹配得到的记录的母体（CID 2330）只是其中 C12 的一种。按混合物规则不用于结构分析。（'苯扎氯铵是同系物混合物'来自化学常识，保存的 PubChem 记录说明中没有这句话。）"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 3014024
+field = "Title"
+value = "Benzalkonium Chloride"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 3014024
+value = 2330
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 2330
+field = "MolecularFormula"
+value = "C22H40N+"
+
+[[review]]
+id = "S43"
+compound_name = "Phosphatidylethanolamine"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "磷脂酰乙醇胺是一类磷脂（脂肪酸链各不相同），不是单一分子。DrugAge 给的 CID 5327011 在 PubChem 中标题就是 'Glycerophospholipids, cephalins'（一类化合物），结构只画了两个乙酰基的最简形式。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Phosphatidylethanolamine"
+value = 5327011
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5327011
+field = "Title"
+value = "Glycerophospholipids, cephalins"
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 5327011
+quote = "Cephalin is a phospholipid with the polar ethanolamine found in phosphoester linkage to diacylglycerol"
+[[review]]
+id = "S44"
+compound_name = "Phosphatidylserine"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "磷脂酰丝氨酸是一类磷脂，PubChem 记录标题是复数 'Phosphatidylserines'，结构只代表其中两条硬脂酸链的一种。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Phosphatidylserine"
+value = 9547096
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9547096
+field = "Title"
+value = "Phosphatidylserines"
+
+[[review]]
+id = "S45"
+compound_name = "Procyanidins"
+issue = "mixture"
+conclusion = "mixture_no_single_structure"
+decision = "exclude"
+explanation = "原花青素是儿茶素类单元组成的低聚物的统称，论文用的是苹果中的原花青素提取物。DrugAge 给的 CID 只是其中一种二聚体。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Procyanidins"
+value = 107876
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 107876
+field = "Title"
+value = "Procyanidin"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID20717869"
+quote = "Procyanidins from apples (Malus pumila Mill.) extend the lifespan of Caenorhabditis elegans"
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 107876
+quote = "Procyanidin is oligomeric compounds, formed from catechin and epicatechin molecules"
+[[review]]
+id = "S46"
+compound_name = "Casein"
+issue = "polymer"
+conclusion = "polymer_no_structure"
+decision = "exclude"
+explanation = "酪蛋白是牛奶中的蛋白质（大分子），没有小分子结构。DrugAge 给的 CID 73995022 只是一段磷酸化肽段。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Casein"
+value = 73995022
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 73995022
+field = "Title"
+value = "Npc212957"
+
+[[review]]
+id = "S47"
+compound_name = "Soybean trypsin inhibitor"
+issue = "polymer"
+conclusion = "polymer_no_structure"
+decision = "exclude"
+explanation = "大豆胰蛋白酶抑制剂是一种蛋白质。DrugAge 给的 CID 49777573 只是一段 15 个氨基酸的肽。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "Soybean trypsin inhibitor"
+value = 49777573
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 49777573
+field = "Title"
+value = "Dfvidnqgnpldngg"
+
+[[review]]
+id = "S48"
+compound_name = "Colanic acid"
+issue = "polymer"
+conclusion = "polymer_no_structure"
+decision = "exclude"
+explanation = "可拉酸（colanic acid）是大肠杆菌分泌的胞外多糖（大分子）。自动名称匹配却得到胆烷酸（cholanic acid，一种胆汁酸骨架，名称只差一个字母）。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9548797
+field = "Title"
+value = "Cholanic acid"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID28622510"
+quote = "increased secretion of the polysaccharide colanic acid (CA)"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID28622510"
+quote = "Purified CA polymers are sufficient to promote longevity"
+
+[[review]]
+id = "S49"
+compound_name = "Epithalamin"
+issue = "extract"
+conclusion = "name_is_extract"
+decision = "exclude"
+explanation = "Epithalamin 是从松果体提取的多肽制剂（DrugAge 备注：非标准化的松果体制剂）。自动名称匹配得到的 Epitalon 是一种人工合成的四肽，是另一种物质。不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 219042
+field = "Title"
+value = "Epitalon"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID9701766"
+quote = "Pineal peptide preparation epithalamin increases the lifespan of fruit flies, mice and rats"
+
+[[review]]
+id = "S50"
+compound_name = "AA26-8"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "名称匹配把 AA26-8 关联到 CID 46829239，但 DrugAge 给同一篇论文中的 AA26-9 的也是这个 CID。两个不同代号不应是同一分子，AA26-8 的结构无法确定，不用于结构分析（AA26-9 保留 DrugAge 给的 CID）。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "AA26-8"
+value = [46829239]
+[[review.evidence]]
+source = "DRUGAGE"
+compound_name = "AA26-9"
+value = 46829239
+
+[[review]]
+id = "S51"
+compound_name = "2,3-dehydrosilybin"
+issue = "stereo"
+conclusion = "stereo_differs"
+decision = "use_cid"
+analysis_cid = 10696082
+explanation = "论文用的是 2,3-脱氢水飞蓟宾 A/B（两种立体异构体的混合物）。名称匹配得到的 CID 10696082 只画出其中一种立体构型。骨架相同，按本文件规则保留一个代表结构，但立体构型不代表实际用药。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PAPER"
+paper = "PMID28039083"
+quote = "Here we analyze the role of 2,3-dehydrosilybin A/B (DHS A/B)"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 10696082
+field = "Title"
+value = "Dehydrosilybin"
+
+[[review]]
+id = "S52"
+compound_name = "1,7-dimethylxanthine"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 4687
+explanation = "副黄嘌呤（paraxanthine）就是 1,7-二甲基黄嘌呤（咖啡因的主要代谢物）。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "1,7-dimethylxanthine"
+value = [4687]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 4687
+field = "Title"
+value = "Paraxanthine"
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 4687
+quote = "1,7-dimethylxanthine is a dimethylxanthine having the two methyl groups located at positions 1 and 7"
+[[review]]
+id = "S53"
+compound_name = "3,7-dimethylxanthine"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 5429
+explanation = "可可碱（theobromine）就是 3,7-二甲基黄嘌呤。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "3,7-dimethylxanthine"
+value = [5429]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5429
+field = "Title"
+value = "Theobromine"
+
+[[review.evidence]]
+source = "PUBCHEM_DESCRIPTION"
+cid = 5429
+quote = "Theobromine is a dimethylxanthine having the two methyl groups located at positions 3 and 7"
+[[review]]
+id = "S54"
+compound_name = "5-octanoyl salicylic acid"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 9838158
+explanation = "同一化合物（5-辛酰水杨酸，又名辛酰水杨酸）的两种写法。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "5-octanoyl salicylic acid"
+value = [9838158]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9838158
+field = "Title"
+value = "n-Octanoyl-5-salicylic acid"
+
+[[review]]
+id = "S55"
+compound_name = "6-shogaol"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 5281794
+explanation = "PubChem 标题 'Shogaol' 的记录就是 [6]-姜烯酚（C17H24O3）。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "6-shogaol"
+value = [5281794]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5281794
+field = "Title"
+value = "Shogaol"
+
+[[review]]
+id = "S56"
+compound_name = "Indolepropionamide"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 351791
+explanation = "吲哚丙酰胺的系统名。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Indolepropionamide"
+value = [351791]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 351791
+field = "Title"
+value = "3-(1H-indol-3-yl)propanamide"
+
+[[review]]
+id = "S57"
+compound_name = "Isoprenol"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 12988
+explanation = "异戊烯醇（isoprenol）的系统名就是 3-甲基-3-丁烯-1-醇。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Isoprenol"
+value = [12988]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 12988
+field = "Title"
+value = "3-Methyl-3-buten-1-ol"
+
+[[review]]
+id = "S58"
+compound_name = "Tyrosine-Alanine Dipeptide"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 5496455
+explanation = "酪氨酰-丙氨酸二肽（Tyr-Ala）。名称匹配正确。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Tyrosine-Alanine Dipeptide"
+value = [5496455]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5496455
+field = "Title"
+value = "Tyr-Ala"
+
+[[review]]
+id = "S59"
+compound_name = "Ascr#2"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 16066475
+explanation = "线虫信息素 ascr#2 在 PubChem 中登记为 Ascaroside C6。名称匹配（PubChem 同义名）为唯一结果。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Ascr#2"
+value = [16066475]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 16066475
+field = "Title"
+value = "Ascaroside C6"
+
+[[review]]
+id = "S60"
+compound_name = "Ascr#3"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 16066476
+explanation = "线虫信息素 ascr#3 在 PubChem 中登记为 Ascaroside C9。名称匹配（PubChem 同义名）为唯一结果。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Ascr#3"
+value = [16066476]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 16066476
+field = "Title"
+value = "Ascaroside C9"
+
+[[review]]
+id = "S61"
+compound_name = "ABC99"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 134817170
+explanation = "化学探针代号 ABC99：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 134817170 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "ABC99"
+value = [134817170]
+
+[[review]]
+id = "S62"
+compound_name = "ABL303"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 60143219
+explanation = "化学探针代号 ABL303：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 60143219 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "ABL303"
+value = [60143219]
+
+[[review]]
+id = "S63"
+compound_name = "JJH254"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 71710938
+explanation = "化学探针代号 JJH254：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 71710938 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "JJH254"
+value = [71710938]
+
+[[review]]
+id = "S64"
+compound_name = "JW480"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 57330099
+explanation = "化学探针代号 JW480：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 57330099 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "JW480"
+value = [57330099]
+
+[[review]]
+id = "S65"
+compound_name = "JW651"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 71656315
+explanation = "化学探针代号 JW651：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 71656315 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "JW651"
+value = [71656315]
+
+[[review]]
+id = "S66"
+compound_name = "KC02"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 86289034
+explanation = "化学探针代号 KC02：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 86289034 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "KC02"
+value = [86289034]
+
+[[review]]
+id = "S67"
+compound_name = "KLH45b"
+issue = "wrong_cid"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 169493875
+explanation = "化学探针代号 KLH45b：PubChem 把这个代号作为同义名登记在唯一一个记录 CID 169493875 上。代号无法从论文文字中独立核对（结构在论文图中），按唯一的 PubChem 同义名保留，可信度低于其他条目。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "KLH45b"
+value = [169493875]
+
+[[review]]
+id = "S68"
+compound_name = "17-dimethylaminoethylamino-17-demethoxygeldanamycin hydrochloride"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 5288674
+explanation = "DrugAge 给的是游离碱阿螺旋霉素（alvespimycin，17-DMAG）CID 5288674；PubChem 按名称给出的是两个盐酸盐记录。结构分析用游离碱，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5288674
+field = "Title"
+value = "Alvespimycin"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "17-dimethylaminoethylamino-17-demethoxygeldanamycin hydrochloride"
+value = [129715196, 171127208]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 129715196
+field = "MolecularFormula"
+value = "C32H49ClN4O8"
+
+[[review]]
+id = "S69"
+compound_name = "Octoclothepin maleate"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 1238
+explanation = "DrugAge 给的是游离碱氯噻平（octoclothepine）CID 1238；PubChem 按名称给出马来酸盐记录。结构分析用游离碱，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 1238
+field = "Title"
+value = "Octoclothepine"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Octoclothepin maleate"
+value = [11957654]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 11957654
+field = "MolecularFormula"
+value = "C23H25ClN2O4S"
+
+[[review]]
+id = "S70"
+compound_name = "Tyrphostin AG 1478"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 2051
+explanation = "DrugAge 给的是游离碱 CID 2051；PubChem 按名称给出的是盐酸盐记录（多一个 HCl）。结构分析用游离碱，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 2051
+field = "MolecularFormula"
+value = "C16H14ClN3O2"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Tyrphostin AG 1478"
+value = [3035187]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 3035187
+field = "MolecularFormula"
+value = "C16H15Cl2N3O2"
+
+[[review]]
+id = "S71"
+compound_name = "Ceftriaxone disodium salt"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 51800
+explanation = "DrugAge 给的二钠盐记录的 PubChem 母体是头孢曲松 CID 51800；PubChem 按名称给出另一个二钠盐记录（分子式相同）。结构分析用母体，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 59844
+value = 51800
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Ceftriaxone disodium salt"
+value = [23715082]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 23715082
+field = "MolecularFormula"
+value = "C18H16N8Na2O7S3"
+
+[[review]]
+id = "S72"
+compound_name = "Edetate disodium"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 6049
+explanation = "依地酸二钠的 PubChem 母体是 EDTA（CID 6049）；PubChem 按名称给出的是二水合物记录。结构分析用母体，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 8759
+value = 6049
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Edetate disodium"
+value = [636371]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 636371
+field = "MolecularFormula"
+value = "C10H18N2Na2O10"
+
+[[review]]
+id = "S73"
+compound_name = "Zomepirac sodium"
+issue = "salt_component"
+conclusion = "salt_main_component"
+decision = "use_cid"
+analysis_cid = 5733
+explanation = "佐美酸钠的 PubChem 母体是佐美酸（CID 5733）；PubChem 按名称给出的是二水合物记录。结构分析用母体，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_PARENT"
+cid = 16220118
+value = 5733
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Zomepirac sodium"
+value = [23663418]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 23663418
+field = "MolecularFormula"
+value = "C15H17ClNNaO5"
+
+[[review]]
+id = "S74"
+compound_name = "Acarbose"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 41774
+explanation = "DrugAge 给的 CID 41774 与 ChEMBL 的阿卡波糖结构完全相同（InChIKey 一致）；PubChem 按名称给出的 CID 9811704 分子式相同但连接方式不同。以与 ChEMBL 一致的记录为准，保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 41774
+field = "InChIKey"
+value = "XUFXOAAUWZOOIT-UGEKTDRHSA-N"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL404271"
+field = "inchikey"
+value = "XUFXOAAUWZOOIT-UGEKTDRHSA-N"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Acarbose"
+value = [9811704]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 9811704
+field = "MolecularFormula"
+value = "C25H43NO18"
+
+[[review]]
+id = "S75"
+compound_name = "Indirubin"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 5359405
+explanation = "DrugAge 给的 CID 5359405 与 ChEMBL 的靛玉红骨架相同（双键构型写法不同）；PubChem 按名称给出的 CID 10177 分子式相同但连接写法不同（互变异构体）。保留与 ChEMBL 骨架一致的记录。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 5359405
+field = "InChIKey"
+value = "CRDNMYFJWFXOCH-BUHFOSPRSA-N"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL1276127"
+field = "inchikey"
+value = "CRDNMYFJWFXOCH-YPKPFQOOSA-N"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Indirubin"
+value = [10177]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 10177
+field = "MolecularFormula"
+value = "C16H10N2O2"
+
+[[review]]
+id = "S76"
+compound_name = "N-acetylglucosamine"
+issue = "representation"
+conclusion = "same_compound_other_representation"
+decision = "use_cid"
+analysis_cid = 24139
+explanation = "DrugAge 给的 CID 24139（N-乙酰-β-D-葡糖胺，环状）与 ChEMBL 结构完全相同；PubChem 按名称给出的记录分子式相同、写法不同（糖的不同形式）。保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 24139
+field = "InChIKey"
+value = "OVRNDRQMDRJTHS-FMDGEEDCSA-N"
+[[review.evidence]]
+source = "CHEMBL"
+chembl_id = "CHEMBL447878"
+field = "inchikey"
+value = "OVRNDRQMDRJTHS-FMDGEEDCSA-N"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "N-acetylglucosamine"
+value = [1738118]
+
+[[review]]
+id = "S77"
+compound_name = "2,3-Dehydrosilybin A"
+issue = "stereo"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 10696082
+explanation = "PubChem 把名称 2,3-Dehydrosilybin A 登记在 CID 10696082 上，把 B 登记在 CID 12051803 上。用 RDKit 看：两者骨架相同（InChIKey 第一段相同），二氢苯并二噁英环上两个手性中心分别是 (R,R) 和 (S,S)，互为镜像，符合 A / B 是一对对映异构体。哪一个是 A、哪一个是 B 只来自 PubChem 同义名，无法从论文文字核对。保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "2,3-Dehydrosilybin A"
+value = [10696082]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 10696082
+field = "InChIKey"
+value = "BVKQRAYKLBRNIK-HYBUGGRVSA-N"
+
+[[review]]
+id = "S78"
+compound_name = "2,3-Dehydrosilybin B"
+issue = "stereo"
+conclusion = "synonym_match_unverified"
+decision = "use_cid"
+analysis_cid = 12051803
+explanation = "见 S77：PubChem 把名称 2,3-Dehydrosilybin B 登记在 CID 12051803 上，标题中写明 (2S,3S)，是 S77 记录的镜像。保留。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "2,3-Dehydrosilybin B"
+value = [12051803]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 12051803
+field = "InChIKey"
+value = "BVKQRAYKLBRNIK-RDPSFJRHSA-N"
+
+[[review]]
+id = "S79"
+compound_name = "Methoxypsoralen"
+issue = "wrong_cid"
+conclusion = "uncertain"
+decision = "exclude"
+explanation = "名称没有说明甲氧基的位置：5-甲氧基补骨脂素（佛手柑内酯）和 8-甲氧基补骨脂素（甲氧沙林）是两种不同的药。名称匹配得到 8-甲氧基补骨脂素（CID 4114），但无法确认筛选实验用的就是它。与 'Dihydroxyflavone'（S37）同样处理，不用于结构分析。"
+reviewer = "ai_drafted"
+reviewed_on = "2026-12-10"
+[[review.evidence]]
+source = "PUBCHEM_NAME"
+name = "Methoxypsoralen"
+value = [4114]
+[[review.evidence]]
+source = "PUBCHEM_CID"
+cid = 4114
+field = "Title"
+value = "8-Methoxypsoralen"

@@ -17,7 +17,9 @@ What the build verifies automatically (``evaluate``):
 * whether a PMC / PubMed source is the paper the DrugAge records cite (``same_paper``).
 
 Evidence level: entries are **curated** conclusions. ``reviewer = "ai_drafted"`` means drafted
-by the assistant from the quoted text and not yet confirmed by a person.
+by the assistant from the quoted text; ``"ai_rechecked"`` means drafted and then checked again in
+an independent second AI pass with its corrections applied. Neither has been confirmed by a
+person (only ``"user_confirmed"`` has).
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ TOPICS = {"dose", "start_age", "schedule", "value", "significance", "name", "gro
 CONCLUSIONS = {"drugage_matches_source", "source_internally_inconsistent",
                "drugage_differs_from_source", "naming_variant", "resolved_by_elimination",
                "undetermined"}
-REVIEWERS = {"ai_drafted", "user_confirmed"}
+REVIEWERS = {"ai_drafted", "ai_rechecked", "user_confirmed"}
 STRUCTURE_FLAGS = {"uncertain", "mixture"}
 MPD_SOURCE = "MPD_ITP1"
 URL_SOURCE = "url"
@@ -276,9 +278,9 @@ def evaluate(doc: dict, *, record_pmids: dict[int, int | None],
         "cite: " + ", ".join(f"{r.item_id} ({r.source})" for r in other.head(10).itertuples()),
         len(other)))
     rv = tables["curation_reviews"]
-    n_draft = int((rv["reviewer"] == "ai_drafted").sum()) + int(
+    n_draft = int((rv["reviewer"] != "user_confirmed").sum()) + int(
         (tables["curation_aliases"].drop_duplicates("alias_id")["reviewer"]
-         == "ai_drafted").sum())
+         != "user_confirmed").sum())
     counts = rv["conclusion"].value_counts().to_dict()
     results.append(CheckResult(
         "curation.status", "info", True,

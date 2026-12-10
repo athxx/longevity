@@ -20,6 +20,7 @@ from longevity_lab.sources import (
     itp,
     pmc,
     pubchem,
+    pubchem_descriptors,
     pubchem_structure,
     pubmed,
     reactome,
@@ -155,7 +156,8 @@ def cmd_fetch_structures(args) -> int:
     need = structures.sources_to_fetch()
     out = pubchem_structure.fetch(
         multi.dropna().astype(int).tolist(), config.raw_dir(pubchem_structure.SOURCE),
-        {pubchem.SOURCE: pc_id}, extra_cids=need["cids"], names=need["names"],
+        {pubchem.SOURCE: pc_id}, extra_cids=need["cids"],
+        names=sorted(set(need["names"]) | set(structures.names_to_check(ci))),
         inchikeys=sorted(set(keys) | set(need["inchikeys"])),
         descriptions=need["descriptions"])
     m = read_manifest(out)
@@ -206,6 +208,49 @@ def cmd_genes(args) -> int:
         print(queries.drugage_species_longevity(con)[
             ["species_spellings", "n_records", "common_name", "max_longevity_yrs",
              "data_quality"]].to_string(index=False))
+    return 0
+
+
+def cmd_fetch_descriptors(args) -> int:
+    """PubChem computed descriptors for every usable analysis structure (RDKit cross-check)."""
+    from longevity_lab import annotations, structures
+
+    snap_dir = _latest(drugage.SOURCE, args.snapshot)
+    clean = clean_drugage(drugage.load_raw(snap_dir)[0], snap_dir.name)
+    ann = annotations.load(snap_dir.name, clean)
+    st = structures.load(ann.tables, ann.snapshots)
+    ps_id = next((s["snapshot_id"] for s in st.snapshots
+                  if s["source"] == pubchem_structure.SOURCE), None)
+    if ps_id is None:
+        print("No pubchem_structure snapshot (run fetch-structures first).", file=sys.stderr)
+        return 1
+    cs = st.tables["compound_structures"]
+    cids = cs.loc[cs["structure_status"].isin(structures.USABLE), "analysis_cid"].dropna()
+    out = pubchem_descriptors.fetch(cids.astype(int).tolist(),
+                                    config.raw_dir(pubchem_descriptors.SOURCE),
+                                    {pubchem_structure.SOURCE: ps_id})
+    m = read_manifest(out)
+    print(f"Saved {out}: {m['n_cids']} CIDs, {m['n_failed_requests']} failed requests")
+    return 0
+
+
+def cmd_chemistry(args) -> int:
+    from longevity_lab import queries
+
+    con = queries.connect()
+    d = con.execute("SELECT * FROM compound_descriptors").df()
+    if d.empty:
+        print("No descriptors (run fetch-structures, build).", file=sys.stderr)
+        return 1
+    print(f"{len(d)} compounds with RDKit descriptors ({d['rdkit_version'].iloc[0]})")
+    print(d[["mol_wt", "clogp", "tpsa", "hbd", "hba", "rotatable_bonds"]].describe()
+          .round(2).to_string())
+    for r in con.execute("""SELECT check_id, message FROM validation_results
+                            WHERE check_id LIKE 'chemistry.%'""").fetchall():
+        print(f"\n{r[0]}: {r[1]}")
+    if args.compound:
+        print(f"\nNearest neighbours of {args.compound} (computed similarity, not activity):")
+        print(queries.similar_compounds(con, args.compound).to_string(index=False))
     return 0
 
 
@@ -294,7 +339,7 @@ def cmd_build(args) -> int:
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
                    reactome.SOURCE, itp.SOURCE, pmc.SOURCE, pubchem_structure.SOURCE,
-                   hagr.SOURCE, alliance.SOURCE):
+                   hagr.SOURCE, alliance.SOURCE, pubchem_descriptors.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -341,6 +386,13 @@ def main(argv: list[str] | None = None) -> int:
     fs.set_defaults(func=cmd_fetch_structures)
     sub.add_parser("structures", help="analysis structure per compound and structure reviews"
                    ).set_defaults(func=cmd_structures)
+    fd = sub.add_parser("fetch-descriptors", help="PubChem computed descriptors for the "
+                        "analysis structures (RDKit cross-check)")
+    fd.add_argument("--snapshot", help="DrugAge snapshot id (default: latest)")
+    fd.set_defaults(func=cmd_fetch_descriptors)
+    ch = sub.add_parser("chemistry", help="RDKit descriptors, PubChem agreement, neighbours")
+    ch.add_argument("compound", nargs="?", help="DrugAge compound name: list nearest neighbours")
+    ch.set_defaults(func=cmd_chemistry)
     sub.add_parser("genes", help="compound targets in GenAge / CellAge; species in AnAge"
                    ).set_defaults(func=cmd_genes)
     rp = sub.add_parser("reproduce", help="compare published numbers with recomputed ones")

@@ -245,3 +245,32 @@ def survival_curves(km: pd.DataFrame, mode: str = "light", labels: list[str] | N
             align="left", dx=6, dy=-10 if i % 2 == 0 else 14, fontSize=12,
             color=p["text"]).encode(x=x, y="y:Q", text="text:N"))
     return alt.layer(*layers).properties(height=380)
+
+
+def chemical_space_scatter(space: pd.DataFrame, highlight: list[str] | None = None,
+                           mode: str = "light") -> alt.Chart:
+    """PCA of RDKit descriptors. One series; the picked compound and its nearest neighbours
+    (if any) are a second, labelled group. A map of structures, not of activity."""
+    p = _p(mode)
+    d = space.copy()
+    hl = set(highlight or [])
+    d["group"] = ["所选化合物及其近邻" if n in hl else "其他化合物" for n in d["compound_name"]]
+    domain = ["其他化合物", "所选化合物及其近邻"]
+    base = alt.Chart(d).encode(
+        x=alt.X("pc1:Q", title="主成分 1（主要反映分子大小）"),
+        y=alt.Y("pc2:Q", title="主成分 2"),
+        tooltip=[alt.Tooltip("compound_name:N", title="化合物"),
+                 alt.Tooltip("mol_wt:Q", title="分子量", format=".1f"),
+                 alt.Tooltip("clogp:Q", title="cLogP（估算）", format=".2f"),
+                 alt.Tooltip("tpsa:Q", title="TPSA（Å²）", format=".1f")])
+    pts = base.mark_circle(size=64, opacity=0.8, stroke=p["surface"], strokeWidth=2).encode(
+        color=alt.Color("group:N", title=None, scale=alt.Scale(domain=domain,
+                        range=[p["series"][0], p["series"][1]]),
+                        legend=alt.Legend(orient="top") if hl else None),
+        order=alt.Order("group:N", sort="ascending"))
+    layers = [pts]
+    if hl:
+        layers.append(base.transform_filter(alt.datum.group == domain[1])
+                      .mark_text(align="left", dx=7, dy=-7, fontSize=11, color=p["text"])
+                      .encode(text="compound_name:N"))
+    return alt.layer(*layers).properties(height=420)

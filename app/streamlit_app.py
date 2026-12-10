@@ -118,10 +118,11 @@ REC_COLS = {
 # Compounds in the current filter, most-studied first (used by several tabs).
 names = records["compound_name"].value_counts().index.tolist()
 
-(tab_search, tab_mech, tab_struct, tab_genes, tab_itp, tab_stats, tab_refs, tab_quality,
- tab_source) = st.tabs(
-    ["化合物与研究结果", "作用机制（靶点 · 通路）", "化学结构", "衰老基因 · 物种寿命",
-     "ITP 小鼠生存分析", "统计图表", "文献来源", "数据质量与局限性", "数据来源与引用"])
+(tab_search, tab_mech, tab_struct, tab_chem, tab_genes, tab_itp, tab_stats, tab_refs,
+ tab_quality, tab_source) = st.tabs(
+    ["化合物与研究结果", "作用机制（靶点 · 通路）", "化学结构", "化学空间 · 相似性",
+     "衰老基因 · 物种寿命", "ITP 小鼠生存分析", "统计图表", "文献来源", "数据质量与局限性",
+     "数据来源与引用"])
 
 # ---------------------------------------------------------------- search ----------------------
 with tab_search:
@@ -352,10 +353,12 @@ PubChem / ChEMBL / 论文原文自动核对。**{int(usable.sum())}/{len(cs)}** 
         if not rv.empty:
             st.subheader("结构人工复核")
             ev = queries.structure_review_evidence(con)
-            n_draft = int((rv["reviewer"] == "ai_drafted").sum())
+            n_draft = int((rv["reviewer"] != "user_confirmed").sum())
+            n_re = int((rv["reviewer"] == "ai_rechecked").sum())
             st.markdown(f"{len(rv)} 条复核，{int((ev['check'] == 'verified').sum())}/{len(ev)} "
                         f"个事实已与保存的原始记录核对一致。"
-                        f"**{n_draft} 条由 AI 起草，尚未经人确认。**")
+                        f"**{n_draft} 条由 AI 起草、尚未经人确认**（其中 {n_re} 条已经过"
+                        "第二遍独立 AI 复查并按复查意见修改）。")
             rid = st.selectbox("查看复核", rv["review_id"].tolist(), key="struct_rid",
                                format_func=lambda i: f"{i} · " + rv.loc[
                                    rv["review_id"] == i, "compound_name"].iloc[0])
@@ -372,6 +375,46 @@ PubChem / ChEMBL / 论文原文自动核对。**{int(usable.sum())}/{len(cs)}** 
                 "review_id": None, "evidence_no": "#", "source": "来源", "key": "对象",
                 "field": "字段", "expected": "复核中写的值 / 引文", "observed": "保存的记录",
                 "check": "核对"})
+
+with tab_chem:
+    desc = queries.compound_descriptors(con)
+    if desc.empty:
+        st.info("尚未计算分子描述符。运行 `uv run longevity-lab fetch-structures`，然后 `build`。")
+    else:
+        st.subheader("分子描述符与结构相似性（RDKit 计算）")
+        st.markdown(f"""
+只对"化学结构"页中有分析用结构的 **{len(desc)}** 个化合物计算（盐用母体、混合物和含金属的排除）。
+
+- **分子描述符**：从二维结构**计算**出来的数，例如分子量、cLogP（脂溶性的**估算**值，越大越"油"）、
+  TPSA（极性表面积的估算，与能否穿过细胞膜有关）、氢键供体 / 受体数、可旋转键数。
+  都是【计算预测】，不是实验测量值；不同算法（RDKit 与 PubChem）的结果会有差别，下面列出两者的比较。
+- **Lipinski 五规则**：口服药物的经验规则（分子量 ≤ 500、cLogP ≤ 5、供体 ≤ 5、受体 ≤ 10），
+  只是经验，不代表活性好坏。
+- **结构相似性**：用 Morgan 指纹（把分子拆成局部片段的"条形码"）计算 Tanimoto 相似度，0–1，
+  越大越像。"结构相似"是计算事实；"结构相似 → 作用相似"只是【科学假设】，例外很多。
+""")
+        sp = queries.chemical_space(con)
+        pick = st.selectbox("选一个化合物，查看结构最相似的化合物", sorted(desc["compound_name"]),
+                            index=None, key="chem_pick", placeholder="（可选）")
+        nb = queries.similar_compounds(con, pick) if pick else pd.DataFrame()
+        hl = ([pick] + nb.loc[nb["rank"] <= 5, "neighbour_name"].tolist()) if pick else []
+        st.markdown("**化学空间图**：每个点是一个化合物，位置由 10 个描述符做主成分分析得到；"
+                    "距离近 = 描述符相近。**这是结构分布图，不是活性地图。**")
+        st.altair_chart(charts.chemical_space_scatter(sp, hl, MODE), width="stretch")
+        if pick:
+            st.markdown(f"**{pick}** 的 10 个最相似化合物（Tanimoto，Morgan 指纹 r=2）")
+            st.dataframe(nb, hide_index=True, column_config={
+                "rank": "排名", "neighbour_name": "化合物", "tanimoto": "相似度",
+                "same_scaffold": "Murcko 骨架相同", "n_drugage_records": "DrugAge 记录数"})
+            st.caption("近邻也来自 DrugAge（都是做过寿命实验的化合物）。相似度高并不意味着"
+                       "实验结果相同，请到\"化合物与研究结果\"页查看各自的原始记录。")
+        with st.expander("描述符明细与 PubChem 计算值对比"):
+            st.dataframe(desc.drop(columns=["compound_key"]), hide_index=True)
+            for r in con.execute("""SELECT check_id, message FROM validation_results
+                                    WHERE check_id LIKE 'chemistry.%'""").fetchall():
+                st.caption(f"`{r[0]}`：{r[1]}")
+            st.caption("PubChem 的 XLogP3 与 RDKit 的 Crippen cLogP 是不同的估算方法，"
+                       "数值不同是正常的；TPSA 两者定义接近，应基本一致。")
 
 with tab_genes:
     if not queries.hagr_available(con):
@@ -523,8 +566,8 @@ Mouse Phenome Database 的**每只小鼠的记录**（死亡或退出研究时�
                 + (" · 注：代号带剂量后缀，按 `代号_后缀` 对应到对照表" if
                    g["treatment_match"] == "dose_suffix" else "")
                 + (f" · 注：文件代号与对照表写法不同，按人工复核别名 {g['alias_id']} 对应"
-                   + "（" + ("AI 起草、未经人工确认" if g["alias_reviewer"] == "ai_drafted"
-                            else "已人工确认")
+                   + "（" + ("已人工确认" if g["alias_reviewer"] == "user_confirmed"
+                            else "AI 起草并复查、未经人工确认")
                    + (f"；{g['alias_note']}" if isinstance(g['alias_note'], str) else "") + "）"
                    if g["treatment_match"] == "alias" else ""))
             if isinstance(g["ref_numbers"], str):
@@ -706,15 +749,15 @@ DrugAge 的"平均寿命变化"在不同论文中可能是中位数，也可能�
                 ev = queries.curation_evidence(con)
                 n_ok = int((ev["quote_check"] == "verified").sum())
                 n_bad = int((ev["quote_check"] == "not_found").sum())
-                n_draft = int((rv["reviewer"] == "ai_drafted").sum())
+                n_draft = int((rv["reviewer"] != "user_confirmed").sum())
                 st.markdown(f"""
 交叉核对中自动方法无法确定的记录（剂量 / 开始年龄 / 方案对不上、数值或显著性不一致、名称不同），
 逐条对照**论文原文**得出结论。每条结论都附上原文引文；构建数据库时，程序会自动检查每条引文能否在
 保存下来的原文（PMC 全文、PubMed 摘要或 MPD 项目页）中**逐字找到**——这一次
 **{n_ok} 条找到，{n_bad} 条找不到**。
 复核结论属于【人工整理】层：不修改 DrugAge 和 ITP 原始数据。
-**{n_draft}/{len(rv)} 条由 AI 起草，尚未经人确认**——请抽查原文后把 `reviewer`
-改为 `user_confirmed`。
+**{n_draft}/{len(rv)} 条由 AI 起草，尚未经人确认**（`ai_rechecked` = 已经过第二遍独立 AI
+复查并按复查意见修改）。人抽查原文后才能把 `reviewer` 改为 `user_confirmed`。
 """)
                 CONCL = {"drugage_matches_source": "DrugAge 与论文一致",
                          "source_internally_inconsistent": "论文自身前后不一致",

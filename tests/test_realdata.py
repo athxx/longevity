@@ -183,3 +183,25 @@ def test_hagr_ageing_genes(real_itp):
     mouse = real_itp.execute("""SELECT max_longevity_yrs FROM drugage_species_longevity
                                 WHERE anage_species = 'Mus musculus'""").fetchone()
     assert mouse == (4.0,)
+
+
+def test_second_pass_structures_and_chemistry(real_itp):
+    """Second-pass structure reviews + DrugAge-name check + RDKit (2026-12-10 snapshots)."""
+    cs = real_itp.execute("SELECT * FROM compound_structures").df().set_index("compound_name")
+    if cs.empty or (cs["name_check"] == "not_fetched").any():
+        pytest.skip("run fetch-structures")
+    # DrugAge-supplied CIDs that are other molecules -> corrected by review
+    assert cs.loc["Tiliroside", "analysis_cid"] == 5320686
+    assert cs.loc["PropanthelineBromide", "analysis_cid"] == 4934
+    assert cs.loc["Nicotinamide mononucleotide", "analysis_cid"] == 14180
+    # classes / proteins / polymers excluded
+    for n in ("Vitamin E", "Casein", "Colanic acid", "Phosphatidylserine"):
+        assert cs.loc[n, "structure_status"] == "excluded_by_review", n
+    q = real_itp.execute("""SELECT passed FROM validation_results
+                            WHERE check_id = 'structures.review_queue'""").fetchone()
+    assert q == (True,)
+    d = real_itp.execute("SELECT * FROM compound_descriptors").df()
+    if d.empty:
+        pytest.skip("chemistry not built")
+    assert d["parse_ok"].all() and d["formula_matches"].all()
+    assert set(d["structure_status"]) <= {"single_component", "salt_parent", "reviewed"}

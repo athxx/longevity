@@ -34,8 +34,11 @@
 | 交叉核对 | 未匹配、数值 / 显著性 / 名称不一致的记录都有人工复核；没有复核与自动匹配冲突（`crosscheck.review_queue`） | warning |
 | 结构 | 结构复核文件：取值合法、编号唯一、化合物存在、`use_cid` 的 CID 有保存的性质且是单个共价单元（`structures.review_schema`） | error |
 | 结构 | 复核中的每个事实与保存的 PubChem / ChEMBL / DrugAge / 论文原文一致（`structures.evidence`） | error |
-| 结构 | 没有 `needs_review`，所有与 ChEMBL 骨架不同的都有复核（`structures.review_queue`） | warning |
-| 结构 | 各状态的化合物数（`structures.summary`） | info |
+| 结构 | 没有 `needs_review`；所有与 ChEMBL 骨架不同、DrugAge 名称在 PubChem 中指向别的骨架、或只来自名称匹配的都有复核（`structures.review_queue`） | warning |
+| 结构 | 各状态的化合物数（`structures.summary`）；DrugAge 名称核对的分布（`structures.name_check`） | info |
+| 化学 | RDKit 能解析每个分析用结构（`chemistry.parse`） | error |
+| 化学 | RDKit 分子式 = PubChem 分子式（`chemistry.formula`） | warning |
+| 化学 | 与 PubChem 计算值（TPSA、XLogP3、氢键数、可旋转键）的一致程度（`chemistry.pubchem_agreement`）；近邻数（`chemistry.similarity`） | info |
 | HAGR | GenAge / CellAge / AnAge 文件 SHA-256 与 manifest 一致（`hagr.checksums`） | error |
 | HAGR | 每个数据文件的表头与预期逐字一致（`hagr.<表>.columns`） | error |
 | HAGR | 数值列中的非数字值（存为 NULL 并报告，`hagr.<表>.numeric`）；GenAge ID / HAGRID 唯一（`hagr.<表>.ids_unique`）；`why` 代码都在帮助页定义中（`hagr.genage_why`） | warning |

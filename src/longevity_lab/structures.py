@@ -32,7 +32,8 @@ stereo / charge / protonation differ), ``differs``, ``no_chembl_structure``, ``n
 Unreviewed ``differs`` and ``needs_review`` form the review queue.
 
 Evidence level: automatic rules = deterministic processing of database records; reviews =
-curated (``reviewer = ai_drafted`` until a person confirms). Nothing here changes the raw data.
+curated (``reviewer`` ai_drafted / ai_rechecked until a person confirms -> user_confirmed).
+Nothing here changes the raw data.
 """
 
 from __future__ import annotations
@@ -66,9 +67,10 @@ ISSUES = {"wrong_cid", "mixture", "polymer", "extract", "salt_component", "repre
           "stereo", "metal"}
 CONCLUSIONS = {"drugage_cid_wrong", "mixture_no_single_structure", "polymer_no_structure",
                "name_is_extract", "salt_main_component", "same_compound_other_representation",
-               "stereo_differs", "uncertain"}
+               "stereo_differs", "synonym_match_unverified", "other_database_differs",
+               "uncertain"}
 DECISIONS = {"use_cid", "exclude"}
-REVIEWERS = {"ai_drafted", "user_confirmed"}
+REVIEWERS = {"ai_drafted", "ai_rechecked", "user_confirmed"}
 EVIDENCE_SOURCES = {"PUBCHEM_CID", "PUBCHEM_PARENT", "PUBCHEM_COMPONENTS", "PUBCHEM_NAME",
                     "PUBCHEM_INCHIKEY", "PUBCHEM_DESCRIPTION", "CHEMBL", "DRUGAGE", "PAPER",
                     "url"}
@@ -84,6 +86,7 @@ SCHEMAS: dict[str, dict[str, str]] = {
         "note": "string", "analysis_cid": "Int64", "analysis_title": "string",
         "analysis_formula": "string", "analysis_inchikey": "string", "analysis_smiles": "string",
         "molecule_chembl_id": "string", "chembl_inchikey": "string", "chembl_check": "string",
+        "name_check": "string", "name_lookup_cids": "string",
         "review_id": "string", "reviewer": "string"},
     "structure_reviews": {
         "review_id": "string", "compound_key": "string", "compound_name": "string",
@@ -371,6 +374,48 @@ def _chembl_check(ana_key, chembl_key, has_link: bool, record_key=None) -> str:
     return "same_connectivity" if ana_key[:14] == chembl_key[:14] else "differs"
 
 
+NAME_CHECKS = {
+    "title_matches": "PubChem title = DrugAge name",
+    "confirms": "PubChem name lookup of the DrugAge name returns the CID used",
+    "same_skeleton": "name lookup returns another record of the same skeleton (InChIKey first "
+                     "block equal: only stereo / charge / isotope annotation differs)",
+    "points_elsewhere": "PubChem name lookup returns other CID(s) with a different skeleton",
+    "name_not_found": "PubChem does not know the DrugAge name",
+    "from_name_lookup": "CID itself came from the name lookup (no independent check)",
+    "not_fetched": "name lookup not fetched (run `longevity-lab fetch-structures`)",
+    "not_applicable": "no PubChem record",
+}
+
+
+def names_to_check(ci: pd.DataFrame) -> list[str]:
+    """DrugAge names whose PubChem record title differs (the 'synonym' matches)."""
+    m = (ci["match_status"] == "unique") & ~ci["title_matches"].fillna(True).astype(bool)
+    return sorted(ci.loc[m, "query_name"].dropna().unique())
+
+
+def _name_check(r, f: Facts, used: set[int], keys: set[str]) -> tuple[str, str | None]:
+    if r.match_status != "unique" or pd.isna(r.pubchem_cid):
+        return "not_applicable", None
+    tm = getattr(r, "title_matches", pd.NA)
+    if pd.notna(tm) and bool(tm):
+        return "title_matches", None
+    if r.id_source == "name_lookup":
+        return "from_name_lookup", None
+    if r.query_name not in f.names:
+        return "not_fetched", None
+    got = f.names[r.query_name]
+    txt = json.dumps(got)
+    if not got:
+        return "name_not_found", txt
+    if used & set(got):
+        return "confirms", txt
+    blocks = {k[:14] for k in keys if isinstance(k, str)}
+    other = {(f.props.get(c) or {}).get("InChIKey") for c in got}
+    if blocks & {k[:14] for k in other if isinstance(k, str)}:
+        return "same_skeleton", txt
+    return "points_elsewhere", txt
+
+
 def compound_structures(ci: pd.DataFrame, compound_chembl: pd.DataFrame,
                         chembl_molecules: pd.DataFrame, f: Facts,
                         reviews: pd.DataFrame) -> pd.DataFrame:
@@ -406,6 +451,9 @@ def compound_structures(ci: pd.DataFrame, compound_chembl: pd.DataFrame,
         out["chembl_check"] = _chembl_check(out.get("analysis_inchikey"),
                                             out.get("chembl_inchikey"),
                                             r.compound_key in link.index, r.inchikey)
+        used = {int(c) for c in (r.pubchem_cid, auto.get("analysis_cid")) if pd.notna(c)}
+        keys = {r.inchikey, out.get("analysis_inchikey")}
+        out["name_check"], out["name_lookup_cids"] = _name_check(r, f, used, keys)
         rows.append(out)
     return pd.DataFrame(rows)
 
@@ -451,11 +499,19 @@ def evaluate(ci: pd.DataFrame, compound_chembl: pd.DataFrame, chembl_molecules: 
         "structures.summary", "info", True,
         f"{len(cs)} compounds: {n_use} have an analysis structure ("
         + ", ".join(f"{k} {int(counts.get(k, 0))}" for k in STATUSES) + ")"))
+    nc = cs["name_check"].value_counts()
+    res.append(CheckResult(
+        "structures.name_check", "info", True,
+        "DrugAge name vs the PubChem record used: "
+        + ", ".join(f"{k} {int(nc.get(k, 0))}" for k in NAME_CHECKS)))
     todo = cs[(cs["structure_status"] == "needs_review")
-              | ((cs["chembl_check"] == "differs") & cs["review_id"].isna())]
+              | (cs["chembl_check"].isin(["differs"])
+                 | cs["name_check"].isin(["points_elsewhere", "from_name_lookup"]))
+              & cs["review_id"].isna() & cs["structure_status"].isin(USABLE)]
     res.append(CheckResult(
         "structures.review_queue", "warning", todo.empty,
-        "every salt / mixture and every PubChem-ChEMBL structure difference is resolved"
+        "every salt / mixture, PubChem-ChEMBL structure difference and DrugAge name that "
+        "PubChem maps elsewhere is resolved"
         if todo.empty else f"{len(todo)} compound(s) need a structure review: "
         + ", ".join(todo["compound_name"].head(15)), len(todo)))
     return Structures({"compound_structures": cs, "structure_reviews": reviews,

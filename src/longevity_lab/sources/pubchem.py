@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -96,7 +97,14 @@ def _cids(rec: dict[str, Any]) -> list[int]:
 
 
 def _norm(s: str | None) -> str:
-    return re.sub(r"[^0-9a-z]", "", (s or "").casefold())
+    """Case / space / punctuation-insensitive, but primes (3' vs 3), Greek letters and optical
+    signs ((+) vs (-)) are kept: they distinguish different compounds."""
+    t = unicodedata.normalize("NFKC", s or "").casefold()
+    t = re.sub(r"[′’ʹ`´']", "'", t).replace("″", "''")
+    for a, b in (("(+/-)", "rac"), ("(±)", "rac"), ("(+)", "plus"), ("(-)", "minus"),
+                 ("(−)", "minus")):
+        t = t.replace(a, b)
+    return re.sub(r"[^0-9a-z'α-ω]", "", t)
 
 
 def parse(snapshot_dir: Path) -> pd.DataFrame:

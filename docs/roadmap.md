@@ -28,13 +28,18 @@
 - [x] **DrugAge ↔ ITP 交叉核对**：164 条 ITP 记录中 140 条唯一匹配；严格口径 100 条一致、任一文献口径 126 条一致；11 条"不显著记为 0"；3 条所有口径都不一致；24 条需人工复核（`uv run longevity-lab crosscheck`）
 - [x] **人工复核（交叉核对部分）**：28 条结论 + 6 个组别代号别名，37 条原文引文构建时自动逐字核对；164/164 条记录匹配；发现 DrugAge 4 条显著性与论文不一致（`uv run longevity-lab fetch-pmc`、`review`）
 - [x] **名称 → 结构复核**：`compound_structures` 给每个化合物定出分析用结构（761/1054 可用）；152 个多组分、40 个 PubChem/ChEMBL 不一致全部处理；26 条复核、90 个事实构建时自动核对（`uv run longevity-lab fetch-structures`、`structures`）
-- [ ] 用户抽查 AI 起草的复核结论（`reviewer = user_confirmed`）
+- [x] **第二遍独立复查**：交叉核对 28 条 + 别名 6 个、结构 S01–S26 逐条复查，按意见更正（`reviewer = ai_rechecked`，仍不是人工确认）
+- [x] **DrugAge 名称核对 + 同义词匹配抽查**：330 个标题不同的化合物逐个反查 PubChem；新增 53 条结构复核（S27–S79），复核队列清空
+- [ ] 人工抽查（`user_confirmed`）——需要一位懂化学/生物的人
 - [x] **GenAge / CellAge / AnAge**：142 个有人类靶点的化合物中 47 个的靶点被 GenAge 人类或 CellAge 收录（【统计关联】）；DrugAge 35 个物种中 10 个在 AnAge 有最长寿命，覆盖 3,118/3,441 条记录（`uv run longevity-lab fetch-hagr`、`genes`）
 - [x] **同源基因映射**（Alliance，计算预测）：1,434/2,205 个 GenAge 模式生物基因有人类同源基因；39 个化合物经同源基因连到模式生物衰老基因（`fetch-alliance`）
 - [ ] 证据类型字段贯穿所有表
 
+## 第五阶段（已完成基础部分）：化学信息学
+- [x] RDKit 描述符、Morgan 指纹近邻、Murcko 骨架、化学空间图；与 PubChem 计算值交叉核对（`uv run longevity-lab fetch-descriptors`、`chemistry`）
+
 ## 候选的下一阶段（需确认后再做）
-1. **同义词匹配抽查**：319 个通过同义词匹配的化合物（PubChem 首选名与 DrugAge 名称不同）尚未逐条复核。
+1. ~~同义词匹配抽查~~ → 已并入 DrugAge 名称核对。
 2. **剂量单位解析**：只解析可无歧义识别的格式（如 `µM`、`mM`、`mg/kg`），其余保留原文并统计覆盖率。
 3. ~~接入更多 HAGR 数据库~~ → 第四阶段 d 已接入 GenAge / CellAge / AnAge。后续可选：模式生物同源基因映射（让线虫、果蝇的 GenAge 基因也能与化合物关联）、GenDR、LongevityMap。
 4. ~~ITP 专题视图~~ → 第三阶段已改为基于个体数据的生存分析页。

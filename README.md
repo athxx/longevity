@@ -32,6 +32,8 @@ uv run longevity-lab review               # 人工复核结论及每条引文的
 uv run longevity-lab fetch-structures     # PubChem 母体化合物 / 组分（盐、混合物的结构复核用）
 uv run longevity-lab structures           # 每个化合物的分析用结构、结构复核结果
 uv run longevity-lab fetch-hagr           # GenAge / CellAge / AnAge 官方数据文件（4 个 zip）
+uv run longevity-lab fetch-descriptors    # PubChem 计算性质（与 RDKit 交叉核对）
+uv run longevity-lab chemistry [化合物名]  # RDKit 描述符、与 PubChem 的一致性、结构最相似的化合物
 uv run longevity-lab fetch-alliance       # Alliance 同源基因（人类 ↔ 线虫/果蝇/酵母/小鼠等）
 uv run longevity-lab genes                # 化合物靶点中的衰老相关基因；DrugAge 物种的最长寿命
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
@@ -47,6 +49,7 @@ uv run jupyter lab notebooks/              # 探索性分析
 | 化合物与研究结果 | 化合物 × 物种汇总；单个化合物的逐条实验结果点图和明细（含剂量、品系、性别、PubMed 链接） |
 | 作用机制（靶点 · 通路） | 化合物的 PubChem 结构与匹配可信度、ChEMBL 已整理的作用机制与靶点、靶点蛋白参与的 Reactome 人类通路；靶点/通路总览（统计关联） |
 | 化学结构 | 每个化合物用于结构分析的分子（盐取母体、含金属与混合物排除、错误 CID 经复核更正）；结构复核与逐条核对结果 |
+| 化学空间 · 相似性 | RDKit 分子描述符（计算值）、化学空间图（结构分布，不是活性）、任一化合物的 10 个结构近邻、与 PubChem 计算值对比 |
 | 衰老基因 · 物种寿命 | 化合物的 ChEMBL 人类靶点中哪些被 GenAge 人类 / CellAge 收录（统计关联，不是因果）；GenAge 收录理由的原文定义；DrugAge 实验物种在 AnAge 中的最长寿命 |
 | ITP 小鼠生存分析 | ITP 每只小鼠的数据：Kaplan-Meier 生存曲线（95% CI）、中位数与 P90、按实验点分层的 log-rank 检验、原始记录（文件名 + 行号）；Miller 2011 复现检查；DrugAge ↔ ITP 逐条交叉核对；人工复核结论与原文引文。不受顶部筛选影响 |
 | 统计图表 | 平均寿命变化分布（按显著性分层）、各物种记录数、研究最多的化合物；每张图都有数据表视图 |
