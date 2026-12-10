@@ -31,6 +31,8 @@ uv run longevity-lab fetch-pmc            # 下载人工复核引用的论文原
 uv run longevity-lab review               # 人工复核结论及每条引文的核对结果
 uv run longevity-lab fetch-structures     # PubChem 母体化合物 / 组分（盐、混合物的结构复核用）
 uv run longevity-lab structures           # 每个化合物的分析用结构、结构复核结果
+uv run longevity-lab fetch-hagr           # GenAge / CellAge / AnAge 官方数据文件（4 个 zip）
+uv run longevity-lab genes                # 化合物靶点中的衰老相关基因；DrugAge 物种的最长寿命
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
 uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
 uv run pytest -m realdata                  # 仅针对本地真实数据的测试
@@ -43,6 +45,8 @@ uv run jupyter lab notebooks/              # 探索性分析
 |---|---|
 | 化合物与研究结果 | 化合物 × 物种汇总；单个化合物的逐条实验结果点图和明细（含剂量、品系、性别、PubMed 链接） |
 | 作用机制（靶点 · 通路） | 化合物的 PubChem 结构与匹配可信度、ChEMBL 已整理的作用机制与靶点、靶点蛋白参与的 Reactome 人类通路；靶点/通路总览（统计关联） |
+| 化学结构 | 每个化合物用于结构分析的分子（盐取母体、含金属与混合物排除、错误 CID 经复核更正）；结构复核与逐条核对结果 |
+| 衰老基因 · 物种寿命 | 化合物的 ChEMBL 人类靶点中哪些被 GenAge 人类 / CellAge 收录（统计关联，不是因果）；GenAge 收录理由的原文定义；DrugAge 实验物种在 AnAge 中的最长寿命 |
 | ITP 小鼠生存分析 | ITP 每只小鼠的数据：Kaplan-Meier 生存曲线（95% CI）、中位数与 P90、按实验点分层的 log-rank 检验、原始记录（文件名 + 行号）；Miller 2011 复现检查；DrugAge ↔ ITP 逐条交叉核对；人工复核结论与原文引文。不受顶部筛选影响 |
 | 统计图表 | 平均寿命变化分布（按显著性分层）、各物种记录数、研究最多的化合物；每张图都有数据表视图 |
 | 文献来源 | 当前筛选涉及的全部论文（标题、期刊、年份、DOI、PubMed 链接） |
@@ -73,6 +77,8 @@ DrugAge 及 HAGR 数据采用 [CC BY 3.0](https://creativecommons.org/licenses/b
 | PubChem | NCBI 政策：美国政府创建的信息属公共领域；部分由提交者提供的数据可能另有条款（<https://www.ncbi.nlm.nih.gov/home/about/policies/>） | Kim S, et al. PubChem 2025 update. *Nucleic Acids Res.* 2025;53(D1):D1516-D1525. PMID 39558165 |
 | ChEMBL | CC BY-SA 3.0 | Zdrazil B, et al. The ChEMBL Database in 2023. *Nucleic Acids Res.* 2024;52(D1):D1180-D1192. PMID 37933841 |
 | Reactome | 数据为 CC0 | Milacic M, et al. The Reactome Pathway Knowledgebase 2024. *Nucleic Acids Res.* 2024;52(D1):D672-D678. PMID 37941124 |
+| HAGR GenAge / AnAge | CC BY 3.0 | de Magalhaes JP, et al. Human Ageing Genomic Resources: updates on key databases in ageing research. *Nucleic Acids Res.* 2024;52(D1):D900-D908. PMID 37933854 |
+| HAGR CellAge | CC BY 3.0 | Avelar RA, et al. A multidimensional systems biology analysis of cellular senescence in aging and disease. *Genome Biol.* 2020;21(1):91. PMID 32264951 |
 
 ITP 个体寿命数据来自 Mouse Phenome Database 项目 ITP1（<https://phenome.jax.org/projects/ITP1>）。MPD 使用条款：数据贡献者放弃版权，数据可自由再利用，但必须遵循学术引用规范（<https://phenome.jax.org/about/termsofuse>）。引用：ITP1 项目（Miller RA, Strong R, Korstanje R, Harrison DE, Rosenthal NA）及 Bogue MA, et al. *Nucleic Acids Res.* 2023;51(D1):D1067-D1074（PMID 36330959，RRID:SCR_003212）；具体结果请引用对应的原始论文（工作台中列出）。
 

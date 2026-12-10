@@ -165,6 +165,39 @@ PubChem 记录不一定就是结构分析应该用的分子。每个 DrugAge 化
 
 这说明了为什么常说"雷帕霉素抑制 mTOR"：它先与 FKBP12 结合，复合物再抑制 mTORC1。
 
+## 第四阶段 d：HAGR 衰老基因与物种寿命（GenAge / CellAge / AnAge）
+
+### 它们是什么（生物学背景）
+- **GenAge 人类基因**（307 个）：HAGR 人工整理的、可能与人类衰老相关的基因。每个基因有收录理由 `why`，可以有多个（逗号分隔），定义原文见 <https://genomics.senescence.info/help.html>，例如 `human` = "Evidence directly linking the gene product to ageing in humans"，`putative` = "Indirect or inconclusive evidence linking the gene product to ageing"。基因符号遵循 HGNC（人类基因命名委员会）标准（同一帮助页）。
+- **GenAge 模式生物基因**（2,205 条）：在酵母、线虫、果蝇、小鼠等物种里，改变某个基因（敲除、过表达等）会改变寿命。`longevity influence` 原值如 Pro-Longevity（该基因促进长寿）/ Anti-Longevity。
+- **CellAge**（949 行，同一基因可有多行，对应不同细胞类型或衰老类型）：驱动**细胞衰老**的人类基因。细胞衰老指细胞永久停止分裂但不死亡的状态，这类细胞随年龄积累、分泌炎症因子。论文摘要原文："a manually curated database of 279 human genes driving cellular senescence"（Avelar 2020，PMID 32264951，那是第 1 版；本快照是 Build 3）。`Senescence Effect`：Induces（促进细胞衰老）/ Inhibits（抑制）/ Unclear。
+- **AnAge**（4,645 行）：动物的寿命与生活史（成熟年龄、体重、**最长记录寿命**等）。最长寿命是观察到的最长寿个体，不是平均寿命；每条有数据质量和样本量。
+
+### 来源与许可
+| 文件 | URL | 版本（release.html） |
+|---|---|---|
+| GenAge 人类 | <https://genomics.senescence.info/genes/human_genes.zip> | Build 21，2023-08-28 |
+| GenAge 模式生物 | <https://genomics.senescence.info/genes/models_genes.zip> | Build 21，2023-08-28 |
+| AnAge | <https://genomics.senescence.info/species/dataset.zip> | Build 15，2023-07-03 |
+| CellAge | <https://genomics.senescence.info/cells/cellAge.zip>（成员 `cellage3.tsv`） | Build 3，2023-04-23 |
+
+- 许可：CC BY 3.0（<https://genomics.senescence.info/legal.html>）。引用：HAGR 2024（PMID 37933854）；CellAge 另引 Avelar et al. 2020（PMID 32264951）。均已在 PubMed 核实。
+- 获取方式：HAGR 下载页请用户不要用自动化方式从网站获取数据。`uv run longevity-lab fetch-hagr` 只下载这 4 个官方数据文件，每个一次请求、间隔 2 秒，不爬页面；zip 原样保存，只按白名单提取数据文件和 `release.html`。
+- 文件为 UTF-8、CRLF 换行；构建时检查表头与预期逐字一致（不一致 = error）。
+
+### 数据库中的表
+- `genage_human` / `genage_models` / `cellage` / `anage`：原文照录，`source_row` = 原始文件行号（表头为第 1 行）。只有整格是数字的才转成数值，其余保留文本（例如模式生物的寿命变化列保留原文 `avg_lifespan_change_max_obsv_raw`）。
+- `target_component_genes`：ChEMBL 靶点组分 → 基因符号（ChEMBL 的 `GENE_SYMBOL` 同义名），来自构建所用 ChEMBL 快照中保存的 `targets.jsonl`。
+- 视图 `compound_ageing_genes`：DrugAge 化合物 → ChEMBL 人工整理的机制 → **人类**靶点基因 → 是否在 GenAge 人类 / CellAge 中（基因符号**精确**匹配，不做别名、模糊匹配）。
+- 视图 `drugage_species_longevity`：DrugAge 物种 → AnAge（"属名 种名"精确匹配，不区分大小写，不做同义名）。
+
+### 当前结果（2026-12-10 快照）
+- 142 个有人类靶点基因的化合物中，47 个至少有一个靶点被 GenAge 人类（31 个化合物）或 CellAge（36 个）收录；涉及 248 个靶点基因中的 16 个 GenAge 基因、26 个 CellAge 基因【事实：两份数据库各自的记录】。最多的是 PTGS2（COX-2，9 个非甾体抗炎药，GenAge `putative`，CellAge `Induces`）、NR3C1（糖皮质激素受体，7 个）。
+- **证据级别**：化合物靶点与衰老基因的重叠是【统计关联】，不说明化合物通过这个基因延长寿命；"抑制一个促进细胞衰老的基因可能延缓衰老"是【科学假设】，平台不做方向推断。ChEMBL 靶点是人类蛋白，而 DrugAge 大多数实验在线虫、果蝇里做；模式生物中的同源基因**没有映射**，所以 GenAge 模式生物基因暂不与化合物关联。
+- DrugAge 的 35 个物种（按不区分大小写计）中 10 个在 AnAge 有记录，覆盖 3,441 条中的 3,118 条记录。没找到的大多是 AnAge 未收录的无脊椎动物（轮虫、蚊、其他果蝇物种等）；DrugAge 的 "Canis lupus familiaris" 在 AnAge 写作 "Canis familiaris"，属于同义名，**不自动匹配**。
+- DrugAge 有 3 个物种存在大小写不同的写法（"Mus Musculus" / "Mus musculus" 等），视图按不区分大小写合并并列出原文写法。
+- AnAge 数据文件 4,645 行，release.html 写 "Number of entries: 4,671"，相差 26 行，原因未知，如实记录。
+
 ## 第三阶段：ITP 小鼠个体寿命（Mouse Phenome Database）
 
 ### 为什么需要个体数据

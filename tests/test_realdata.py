@@ -164,3 +164,22 @@ def test_compound_structures(real_itp):
     assert cs.loc["Ginseng extract", "structure_status"] == "excluded_by_review"
     unreviewed_differs = cs[(cs["chembl_check"] == "differs") & cs["review_id"].isna()]
     assert unreviewed_differs.empty
+
+
+def test_hagr_ageing_genes(real_itp):
+    """HAGR snapshot 2026-12-10 (GenAge Build 21, CellAge Build 3, AnAge Build 15)."""
+    if real_itp.execute("SELECT count(*) FROM genage_human").fetchone()[0] == 0:
+        pytest.skip("run fetch-hagr, build")
+    n = {t: real_itp.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+         for t in ("genage_human", "genage_models", "cellage", "anage")}
+    assert n == {"genage_human": 307, "genage_models": 2205, "cellage": 949, "anage": 4645}
+    v = real_itp.execute("""SELECT check_id, passed FROM validation_results
+                            WHERE check_id LIKE 'hagr.%' AND severity = 'error'""").fetchall()
+    assert v and all(p for _, p in v)
+    # every compound -> gene link goes through a human ChEMBL target, exact symbol
+    g = real_itp.execute("""SELECT DISTINCT gene_symbol FROM compound_ageing_genes
+                            WHERE in_genage_human""").df()["gene_symbol"]
+    assert {"PTGS2", "NR3C1", "ESR1"} <= set(g)
+    mouse = real_itp.execute("""SELECT max_longevity_yrs FROM drugage_species_longevity
+                                WHERE anage_species = 'Mus musculus'""").fetchone()
+    assert mouse == (4.0,)

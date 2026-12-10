@@ -379,3 +379,47 @@ def structure_review_evidence(con, review_id: str | None = None) -> pd.DataFrame
         sql += " WHERE review_id = ?"
         params.append(review_id)
     return con.execute(sql + " ORDER BY review_id, evidence_no", params).df()
+
+
+def hagr_available(con) -> bool:
+    return con.execute("SELECT count(*) FROM genage_human").fetchone()[0] > 0
+
+
+def compound_ageing_genes(con, only_listed: bool = True) -> pd.DataFrame:
+    """Compound -> curated human target gene, with GenAge human / CellAge annotations."""
+    sql = "SELECT * FROM compound_ageing_genes"
+    if only_listed:
+        sql += " WHERE in_genage_human OR in_cellage"
+    return con.execute(sql + " ORDER BY gene_symbol, pubchem_title").df()
+
+
+def ageing_gene_summary(con) -> pd.DataFrame:
+    """One row per human target gene listed in GenAge human or CellAge."""
+    return con.execute("""
+        SELECT gene_symbol, any_value(genage_why) AS genage_why,
+               any_value(cellage_senescence_effects) AS cellage_senescence_effects,
+               count(DISTINCT compound_key) AS n_compounds,
+               string_agg(DISTINCT pubchem_title, '; ' ORDER BY pubchem_title) AS compounds,
+               string_agg(DISTINCT action_type, '; ' ORDER BY action_type) AS action_types
+        FROM compound_ageing_genes WHERE in_genage_human OR in_cellage
+        GROUP BY gene_symbol ORDER BY n_compounds DESC, gene_symbol""").df()
+
+
+def genage_human(con, symbol: str | None = None) -> pd.DataFrame:
+    sql, params = "SELECT * FROM genage_human", []
+    if symbol:
+        sql += " WHERE symbol = ?"
+        params.append(symbol)
+    return con.execute(sql + " ORDER BY symbol", params).df()
+
+
+def cellage(con, symbol: str | None = None) -> pd.DataFrame:
+    sql, params = "SELECT * FROM cellage", []
+    if symbol:
+        sql += " WHERE gene_symbol = ?"
+        params.append(symbol)
+    return con.execute(sql + " ORDER BY gene_symbol, source_row", params).df()
+
+
+def drugage_species_longevity(con) -> pd.DataFrame:
+    return con.execute("SELECT * FROM drugage_species_longevity ORDER BY n_records DESC").df()

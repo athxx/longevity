@@ -13,8 +13,8 @@
 ## 命令
 ```bash
 uv sync
-uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc | fetch-structures
-uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck | review | structures
+uv run longevity-lab fetch-drugage | fetch-pubmed | fetch-pubchem | fetch-chembl | fetch-reactome | fetch-itp | fetch-pmc | fetch-structures | fetch-hagr
+uv run longevity-lab validate | build [--force] | status [-v] | reproduce | crosscheck | review | structures | genes
 uv run pytest                 # 全部测试；-m realdata 仅跑真实数据测试
 uv run ruff check src app tests
 uv run streamlit run app/streamlit_app.py
@@ -29,6 +29,7 @@ uv run streamlit run app/streamlit_app.py
 - `crosscheck.py` — DrugAge ITP 记录 → ITP 原始数据（按 PubMed→批次→剂量+月龄确定性匹配，8 种文献口径重算）
 - `curation.py` + `curation/drugage_itp_review.toml` — 人工复核层：对照原文的结论、组别代号别名；build 时逐字核对引文（`sources/pmc.py` 用 E-utilities 下载 PMC 全文 / PubMed 摘要），`resolve_to` 让交叉核对得到 `matched_by_review`
 - `structures.py` + `curation/structure_review.toml` + `sources/pubchem_structure.py` — 每个化合物的分析用结构（规则：无机 / 含金属排除，盐用 PubChem 母体，其余复核）；复核证据是结构化事实，build 时与原始响应比对
+- `sources/hagr.py` + `ageing_genes.py` — GenAge / CellAge / AnAge（4 个官方 zip，白名单成员，表头逐字核对）；化合物 → ChEMBL 人类靶点基因（`GENE_SYMBOL`）→ GenAge / CellAge 精确符号匹配；DrugAge 物种 → AnAge
 - `survival.py` — Kaplan-Meier / log-rank（无 I/O，已与 lifelines、statsmodels 交叉验证）；`reproduce.py` — 论文发表值（原文照录）vs 重算值
 - `clean.py` — 原始表 → 清洗表（不删行、不推断）
 - `validate.py` — `CheckResult` 规则：error 阻止构建，warning/info 展示给用户
@@ -54,5 +55,6 @@ uv run streamlit run app/streamlit_app.py
 - DrugAge 的 `avg_lifespan_change_pct = 0` 且不显著时，常常只表示"不显著"，不是测得 0%（交叉核对 11 条已证实），不要把它当测量值用。
 - 人工复核：每条结论必须附原文引文（`source` = PMC<id> / PMID<id> / MPD_ITP1；外部查询用 `url` + `observed` + 日期）；AI 起草的条目 `reviewer = "ai_drafted"`，只有用户确认后才改为 `user_confirmed`。复核不覆盖不同的自动匹配。PMC 网页有人机验证，不绕过，只用 E-utilities。
 - 复现检查的发表值必须从原文照录并注明表号和 URL；对不上时如实记录，不调参数去"凑"数字。
+- 衰老基因：化合物靶点与 GenAge / CellAge 的重叠是统计关联，不推断作用方向；基因符号和物种名只做精确匹配（同义名不自动匹配）；未做同源基因映射前，不把模式生物 GenAge 基因与人类靶点关联。HAGR 只按需下载官方数据文件，不爬网页。
 - 隐私：不向外部服务发送用户个人信息（NCBI 邮箱为可选的环境变量）。
 - 每个开发任务都要有可独立运行的测试；提交前运行 `ruff` 和 `pytest`。

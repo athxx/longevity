@@ -80,6 +80,15 @@ API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解
 | Streamlit 只监听 localhost、关闭遥测 | 本地优先、隐私（`.streamlit/config.toml`） |
 | 连接缓存以 (路径, mtime) 为键 | 重新 build 后应用自动读取新库 |
 
+### 第四阶段 d：HAGR 衰老基因与物种寿命
+
+```
+fetch-hagr ──► hagr 快照（4 个官方 zip 原样保存 + 白名单成员 + release.html）
+        build: ageing_genes.load（表头逐字核对；ChEMBL 快照 targets.jsonl → 基因符号）
+               ─► genage_human / genage_models / cellage / anage / target_component_genes
+               ─► 视图 compound_ageing_genes、drugage_species_longevity
+```
+
 ## 数据库表
 
 | 表 | 内容 |
@@ -104,6 +113,9 @@ API 响应以“状态码 + 原始响应文本”逐条保存在 JSONL 中，解
 | `curation_evidence` | 每条证据：来源（PMC / PMID / MPD_ITP1 / url）、位置、引文、`quote_check`（verified / not_found / source_not_fetched / not_applicable）、`same_paper` |
 | `compound_structures` | 每个 DrugAge 化合物：原 PubChem 记录、`structure_status`、依据（规则或复核编号）、分析用结构（CID、名称、分子式、InChIKey、SMILES）、与 ChEMBL 结构的比较 |
 | `structure_reviews` / `structure_review_evidence` | 结构复核结论；每个事实的期望值、保存的记录中的值、核对结果 |
+| `genage_human` / `genage_models` / `cellage` / `anage` | HAGR 数据原文照录 + `source_row`（原始文件行号）+ `snapshot_id` |
+| `target_component_genes` | ChEMBL 靶点组分 → HGNC 基因符号（`GENE_SYMBOL`）及靶点物种 |
+| 视图 `compound_ageing_genes` / `drugage_species_longevity` | 化合物 → 人类靶点基因 → GenAge / CellAge（精确符号）；DrugAge 物种 → AnAge 最长寿命 |
 | `curation_aliases` | ITP 文件组别代号 → MPD 对照表代号或化合物名称（人工复核） |
 
 ## 扩展点

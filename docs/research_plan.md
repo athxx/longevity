@@ -47,7 +47,7 @@
 | 分子描述符（LogP、TPSA、氢键供体/受体等）、分子指纹、相似度 | **没有**（没有 RDKit） |
 | 化合物的定量生物活性（IC50、Ki 等） | **没有**（目前只导入 ChEMBL 的人工整理机制，这是有意的约定） |
 | 细胞层面的响应数据（基因表达特征，如 CMap/LINCS） | **没有** |
-| 衰老相关基因（GenAge、CellAge）、物种寿命（AnAge） | **没有** |
+| 衰老相关基因（GenAge、CellAge）、物种寿命（AnAge） | 已接入（第四阶段 d） |
 | "未研究"化合物的候选池 | **没有**（目前只有 DrugAge 收录的、已被研究过的化合物） |
 | 研究记录（问题 → 数据 → 代码 → 结果，失败的也记） | **没有** |
 | 名称 → 结构匹配的人工复核 | ✅ 已完成（阶段 4 第 3 项）：`compound_structures` 中 761 个化合物有分析用结构；319 个同义词匹配尚未逐条抽查 |
@@ -124,7 +124,7 @@ DrugAge 只收录**被研究过**的化合物，而且已发表的结果偏向�
 |---|---|---|---|---|
 | DrugAge | 化合物 × 物种的寿命汇总 | 已接入 | CC BY 3.0 ✅ | 已接入 |
 | ITP / MPD | 小鼠**个体**寿命（C2004–C2021） | 项目页 xlsx ✅ | 贡献者放弃版权，需按学术规范引用 ✅ | **本次接入** |
-| GenAge / GenDR / CellAge / AnAge / LongevityMap | 衰老基因、饮食限制基因、细胞衰老基因、物种寿命、人类长寿变异 | HAGR 下载页有 zip/csv ✅ | CC BY 3.0 ✅ | 未接入 |
+| GenAge / GenDR / CellAge / AnAge / LongevityMap | 衰老基因、饮食限制基因、细胞衰老基因、物种寿命、人类长寿变异 | HAGR 下载页有 zip/csv ✅ | CC BY 3.0 ✅ | GenAge / CellAge / AnAge 已接入；GenDR、LongevityMap 未接入 |
 | HAGR 衰老基因表达特征 | 哺乳动物衰老的 meta 分析表达特征 | `/uarrays/signatures_supplement.zip` ✅ | CC BY 3.0 ✅ | 未接入 |
 | PubChem | 结构、计算性质；BioAssay 实验结果 | PUG-REST ✅ | 已在 `sources/pubchem.py` 记录 | 结构已接入；BioAssay 未接入 |
 | ChEMBL | 机制、靶点、**定量活性** | REST ✅，当前版本 ChEMBL_37（2026-05-01） | 已在 `sources/chembl.py` 记录；本次未能重新抓取许可页 ⚠️ | 机制已接入；活性未接入 |
@@ -155,7 +155,7 @@ DrugAge 只收录**被研究过**的化合物，而且已发表的结果偏向�
    对后续建模的直接影响：DrugAge 中"0%"不能当作测量值，应视为"不显著、数值未记录"；"平均寿命变化"字段混合了中位数和平均数，跨论文比较前必须注意。
 2. ✅ **人工复核（交叉核对部分）**（2026-12-10 完成）：`curation/drugage_itp_review.toml` 中 28 条结论、6 个组别代号别名，每条都附原文引文，构建时自动核对 37 条引文能否在 PMC 全文 / PubMed 摘要 / MPD 项目页中逐字找到。164 条 ITP 记录全部匹配到原始数据（22 条经复核）；严格口径一致 121 条、任一口径 149 条【统计】。复核发现：DrugAge 有 4 条显著性与论文不符【事实】；3 篇论文自身前后不一致（剂量、开始年龄、化合物身份）【事实】；12 条 DrugAge 与论文一致、差异在论文与现在的原始数据之间【事实 + 统计】。全部条目目前是 AI 起草，**需要人抽查确认**。详见 [data_sources.md](data_sources.md#人工复核curationdrugage_itp_reviewtoml)。
 3. ✅ **名称 → 结构复核**（2026-12-10 完成）：按 7 条固定规则给每个化合物定出分析用结构，规则处理不了的写入 `curation/structure_review.toml`（26 条，90 个事实构建时与原始记录自动核对）。1,054 个化合物中 761 个有分析用结构【事实 + 规则】。发现 DrugAge 的 L-缬氨酸 CID 是另一种分子、"Silymarin" 记录实际研究的是脱氢水飞蓟宾、人参提取物被自动匹配成单一皂苷等问题【事实】。详见 [data_sources.md](data_sources.md#分析用结构compound_structures第四阶段-c)。
-4. **接入 GenAge（人类 + 模式生物）、CellAge、AnAge**。
+4. ✅ **接入 GenAge（人类 + 模式生物）、CellAge、AnAge**（2026-12-10 完成）：142 个有人类靶点基因的化合物中，47 个至少有一个靶点被 GenAge 人类或 CellAge 收录【统计关联】；DrugAge 35 个物种中 10 个在 AnAge 有最长寿命（覆盖 3,118/3,441 条记录）【事实】。模式生物同源基因未映射。详见 [data_sources.md](data_sources.md#第四阶段-dhagr-衰老基因与物种寿命genage--cellage--anage)。
 5. **证据类型字段贯穿所有表**：`measured` / `curated` / `statistical` / `predicted` / `hypothesis`。
 
 验收：每个表的每一列都有来源和证据类型；交叉核对报告列出全部不一致及原因分类。
@@ -220,4 +220,4 @@ DrugAge 只收录**被研究过**的化合物，而且已发表的结果偏向�
 阶段 4 的交叉核对和它的人工复核已完成。下一步可选：
 1. **你抽查 AI 起草的复核结论**（工作台"ITP 小鼠生存分析"页底部，每条都有原文引文和链接），确认后改为 `user_confirmed`；
 2. ~~名称 → 结构的人工复核~~ 已完成：第五阶段（RDKit）应只使用 `compound_structures` 中 `structure_status` 为 single_component / salt_parent / reviewed 的结构；
-3. 接入 GenAge / CellAge / AnAge。
+3. ~~接入 GenAge / CellAge / AnAge~~ 已完成；下一步可做模式生物同源基因映射，或进入阶段 5（RDKit）。

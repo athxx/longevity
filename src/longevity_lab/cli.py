@@ -15,6 +15,7 @@ from longevity_lab.provenance import list_snapshots, read_manifest, resolve_snap
 from longevity_lab.sources import (
     chembl,
     drugage,
+    hagr,
     itp,
     pmc,
     pubchem,
@@ -94,6 +95,17 @@ def cmd_fetch_itp(args) -> int:
     return 0
 
 
+def cmd_fetch_hagr(args) -> int:
+    out = hagr.fetch(config.raw_dir(hagr.SOURCE))
+    m = read_manifest(out)
+    print(f"Saved HAGR snapshot {out}")
+    for k, d in m["datasets"].items():
+        r = d["release"]
+        print(f"  {k:14s} {r.get('database')} Build {r.get('build')} ({r.get('release_date')})"
+              f"  {d['member']}")
+    return 0
+
+
 def cmd_fetch_pmc(args) -> int:
     from longevity_lab import curation, structures
 
@@ -159,6 +171,24 @@ def cmd_structures(args) -> int:
         print("\nReviews:\n" + rv[["review_id", "compound_name", "conclusion", "decision",
                                     "analysis_cid", "n_verified", "n_failed", "reviewer"]]
               .to_string(index=False))
+    return 0
+
+
+def cmd_genes(args) -> int:
+    from longevity_lab import queries
+
+    con = queries.connect()
+    if not queries.hagr_available(con):
+        print("No GenAge / CellAge data (run fetch-hagr, build).", file=sys.stderr)
+        return 1
+    with pd.option_context("display.width", 200, "display.max_colwidth", 70):
+        print("Human target genes of DrugAge compounds (curated ChEMBL mechanisms) that are "
+              "listed in GenAge human / CellAge\n(association only - see ageing_genes.py):\n")
+        print(queries.ageing_gene_summary(con).drop(columns="compounds").to_string(index=False))
+        print("\nDrugAge species -> AnAge maximum longevity:\n")
+        print(queries.drugage_species_longevity(con)[
+            ["species_spellings", "n_records", "common_name", "max_longevity_yrs",
+             "data_quality"]].to_string(index=False))
     return 0
 
 
@@ -246,7 +276,8 @@ def cmd_build(args) -> int:
 
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
-                   reactome.SOURCE, itp.SOURCE, pmc.SOURCE, pubchem_structure.SOURCE):
+                   reactome.SOURCE, itp.SOURCE, pmc.SOURCE, pubchem_structure.SOURCE,
+                   hagr.SOURCE):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -279,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
             sp.add_argument("--force", action="store_true", help="build despite errors")
     sub.add_parser("fetch-itp", help="download ITP individual-mouse lifespan files (MPD)"
                    ).set_defaults(func=cmd_fetch_itp)
+    sub.add_parser("fetch-hagr", help="GenAge, CellAge, AnAge (official HAGR dataset files)"
+                   ).set_defaults(func=cmd_fetch_hagr)
     sub.add_parser("fetch-pmc", help="full texts / abstracts cited as evidence in curation/"
                    ).set_defaults(func=cmd_fetch_pmc)
     sub.add_parser("review", help="manual review entries and their quote checks"
@@ -289,6 +322,8 @@ def main(argv: list[str] | None = None) -> int:
     fs.set_defaults(func=cmd_fetch_structures)
     sub.add_parser("structures", help="analysis structure per compound and structure reviews"
                    ).set_defaults(func=cmd_structures)
+    sub.add_parser("genes", help="compound targets in GenAge / CellAge; species in AnAge"
+                   ).set_defaults(func=cmd_genes)
     rp = sub.add_parser("reproduce", help="compare published numbers with recomputed ones")
     rp.add_argument("reference", nargs="?", default=reproduce.MILLER_2011.key,
                     choices=sorted(reproduce.REFERENCES))

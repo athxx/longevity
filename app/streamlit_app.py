@@ -10,10 +10,10 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from longevity_lab import charts, config, crosscheck, queries, reproduce, survival
+from longevity_lab import ageing_genes, charts, config, crosscheck, queries, reproduce, survival
 from longevity_lab.charts import SIG_LABEL, SIG_ORDER
 from longevity_lab.clean import normalize_name
-from longevity_lab.sources import chembl, pubchem, reactome
+from longevity_lab.sources import chembl, hagr, pubchem, reactome
 from longevity_lab.sources import itp as itp_source
 
 st.set_page_config(page_title="Longevity Lab · DrugAge", layout="wide")
@@ -118,10 +118,10 @@ REC_COLS = {
 # Compounds in the current filter, most-studied first (used by several tabs).
 names = records["compound_name"].value_counts().index.tolist()
 
-(tab_search, tab_mech, tab_struct, tab_itp, tab_stats, tab_refs, tab_quality,
+(tab_search, tab_mech, tab_struct, tab_genes, tab_itp, tab_stats, tab_refs, tab_quality,
  tab_source) = st.tabs(
-    ["化合物与研究结果", "作用机制（靶点 · 通路）", "化学结构", "ITP 小鼠生存分析", "统计图表",
-     "文献来源", "数据质量与局限性", "数据来源与引用"])
+    ["化合物与研究结果", "作用机制（靶点 · 通路）", "化学结构", "衰老基因 · 物种寿命",
+     "ITP 小鼠生存分析", "统计图表", "文献来源", "数据质量与局限性", "数据来源与引用"])
 
 # ---------------------------------------------------------------- search ----------------------
 with tab_search:
@@ -372,6 +372,67 @@ PubChem / ChEMBL / 论文原文自动核对。**{int(usable.sum())}/{len(cs)}** 
                 "review_id": None, "evidence_no": "#", "source": "来源", "key": "对象",
                 "field": "字段", "expected": "复核中写的值 / 引文", "observed": "保存的记录",
                 "check": "核对"})
+
+with tab_genes:
+    if not queries.hagr_available(con):
+        st.info("尚未获取 GenAge / CellAge / AnAge。运行 `uv run longevity-lab fetch-hagr`，"
+                "然后 `build`。")
+    else:
+        st.subheader("化合物的靶点是否是已知的衰老相关基因")
+        st.markdown("""
+- **GenAge（人类）**：HAGR 人工整理的、与人类衰老可能相关的基因。每个基因有收录理由
+  （`why`），例如 `human` = 有直接证据把它与人类衰老联系起来，`putative` = 证据间接或不确定。
+- **CellAge**：人工整理的、驱动**细胞衰老**的人类基因。细胞衰老（cellular senescence）指细胞
+  永久停止分裂、但并不死亡的状态，这类细胞随年龄积累。`Induces` = 该基因促进细胞衰老，
+  `Inhibits` = 该基因抑制细胞衰老。
+- 靶点来自 ChEMBL **人工整理的作用机制**；按 HGNC 基因符号**精确**匹配，不做别名或模糊匹配。
+
+**怎么读这张表**
+- 【已验证事实】“化合物 X 的整理靶点是基因 G”和“G 被 GenAge / CellAge 收录”，两者分别来自原始数据。
+- 【统计关联】两者放在一起只是**重叠**，不说明化合物通过 G 影响寿命。
+- 【科学假设】“抑制一个促进细胞衰老的基因可能延缓衰老”只是假设，本页不做方向推断。
+- 局限：ChEMBL 靶点是**人类**蛋白，而 DrugAge 大多数实验在线虫、果蝇里做；
+  模式生物中的对应基因（同源基因）没有做映射。
+""")
+        gs = queries.ageing_gene_summary(con)
+        st.dataframe(gs, hide_index=True, column_config={
+            "gene_symbol": "基因", "genage_why": "GenAge 收录理由", "n_compounds": "化合物数",
+            "cellage_senescence_effects": "CellAge：对细胞衰老的作用",
+            "compounds": "化合物（PubChem 名称）", "action_types": "化合物对靶点的作用"})
+        with st.expander("GenAge 收录理由代码的原文定义"):
+            st.dataframe(pd.DataFrame(ageing_genes.WHY_CODES.items(),
+                                      columns=["代码", "定义（原文）"]), hide_index=True)
+            st.caption(f"来源：{ageing_genes.HELP_URL}（2026-12-10 查阅）。"
+                       "一个基因可以有多个代码，用逗号分隔。")
+        g = st.selectbox("查看基因", gs["gene_symbol"].tolist(), key="gene_pick")
+        if g:
+            st.markdown("**ChEMBL 作用机制**")
+            st.dataframe(queries.compound_ageing_genes(con).query("gene_symbol == @g")[
+                ["pubchem_title", "mechanism_of_action", "action_type", "target_chembl_id",
+                 "target_name", "accession"]], hide_index=True)
+            for label, df in (("GenAge human 原始行", queries.genage_human(con, g)),
+                              ("CellAge 原始行", queries.cellage(con, g))):
+                if not df.empty:
+                    st.markdown(f"**{label}**")
+                    st.dataframe(df, hide_index=True)
+            st.caption("source_row = 原始文件中的行号（表头为第 1 行）；CellAge 的 Reference "
+                       "列是 PubMed ID。")
+
+        st.subheader("DrugAge 实验物种的最长寿命（AnAge）")
+        st.markdown("""
+AnAge 收录各物种的**最长记录寿命**（maximum longevity，观察到的最长寿个体，不是平均寿命）。
+用来理解尺度：线虫约几周、小鼠约 4 年，同样“延长 20%”在不同物种中意义不同，
+也不能外推到人。按“属名 种名”精确匹配（不区分大小写），不做同义名匹配。
+""")
+        sp = queries.drugage_species_longevity(con)
+        st.dataframe(sp, hide_index=True, column_config={
+            "species_spellings": "DrugAge 物种（原文写法）", "n_records": "记录数",
+            "n_compounds": "化合物数", "anage_species": "AnAge 物种", "hagrid": "HAGRID",
+            "common_name": "俗名", "class": "纲",
+            "max_longevity_yrs": st.column_config.NumberColumn("最长寿命（年）", format="%.2f"),
+            "data_quality": "数据质量", "sample_size": "样本量", "specimen_origin": "来源"})
+        st.caption("空白 = AnAge 中没有这个物种名（AnAge 以脊椎动物为主，很多无脊椎动物未收录）。"
+                   "数据质量、样本量、来源是 AnAge 原值。")
 
 with tab_itp:
     if not queries.itp_available(con):
@@ -782,6 +843,12 @@ with tab_source:
          "许可": itp_source.LICENSE, "许可链接": itp_source.LICENSE_URL,
          "引用": " ".join(itp_source.CITATIONS.values()),
          "快照": snaps.get("itp", {}).get("snapshot_id")},
+        {"来源": "HAGR GenAge / AnAge", "用途": "衰老相关基因、物种最长寿命",
+         "许可": hagr.LICENSE, "许可链接": hagr.LICENSE_URL, "引用": hagr.HAGR_CITATION,
+         "快照": snaps.get("hagr", {}).get("snapshot_id")},
+        {"来源": "HAGR CellAge", "用途": "细胞衰老相关基因", "许可": hagr.LICENSE,
+         "许可链接": hagr.LICENSE_URL, "引用": hagr.CELLAGE_CITATION,
+         "快照": snaps.get("hagr", {}).get("snapshot_id")},
     ]), hide_index=True, column_config={"许可链接": LINK("许可链接")})
     st.subheader("数据快照与来源清单 (manifest)")
     for s in snaps.values():

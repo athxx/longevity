@@ -29,13 +29,13 @@
 - [x] **人工复核（交叉核对部分）**：28 条结论 + 6 个组别代号别名，37 条原文引文构建时自动逐字核对；164/164 条记录匹配；发现 DrugAge 4 条显著性与论文不一致（`uv run longevity-lab fetch-pmc`、`review`）
 - [x] **名称 → 结构复核**：`compound_structures` 给每个化合物定出分析用结构（761/1054 可用）；152 个多组分、40 个 PubChem/ChEMBL 不一致全部处理；26 条复核、90 个事实构建时自动核对（`uv run longevity-lab fetch-structures`、`structures`）
 - [ ] 用户抽查 AI 起草的复核结论（`reviewer = user_confirmed`）
-- [ ] GenAge / CellAge / AnAge
+- [x] **GenAge / CellAge / AnAge**：142 个有人类靶点的化合物中 47 个的靶点被 GenAge 人类或 CellAge 收录（【统计关联】）；DrugAge 35 个物种中 10 个在 AnAge 有最长寿命，覆盖 3,118/3,441 条记录（`uv run longevity-lab fetch-hagr`、`genes`）
 - [ ] 证据类型字段贯穿所有表
 
 ## 候选的下一阶段（需确认后再做）
 1. **同义词匹配抽查**：319 个通过同义词匹配的化合物（PubChem 首选名与 DrugAge 名称不同）尚未逐条复核。
 2. **剂量单位解析**：只解析可无歧义识别的格式（如 `µM`、`mM`、`mg/kg`），其余保留原文并统计覆盖率。
-3. **接入更多 HAGR 数据库**：GenAge（长寿/衰老相关基因）、AnAge（物种寿命与生活史）——用于"化合物→靶点→衰老基因"的关联。
+3. ~~接入更多 HAGR 数据库~~ → 第四阶段 d 已接入 GenAge / CellAge / AnAge。后续可选：模式生物同源基因映射（让线虫、果蝇的 GenAge 基因也能与化合物关联）、GenDR、LongevityMap。
 4. ~~ITP 专题视图~~ → 第三阶段已改为基于个体数据的生存分析页。
 5. **DrugAge Build 6**：当官方下载包更新后获取新快照，生成两个版本之间的差异报告。
 
