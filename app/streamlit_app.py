@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from longevity_lab import charts, config, queries, reproduce, survival
+from longevity_lab import charts, config, crosscheck, queries, reproduce, survival
 from longevity_lab.charts import SIG_LABEL, SIG_ORDER
 from longevity_lab.clean import normalize_name
 from longevity_lab.sources import chembl, pubchem, reactome
@@ -441,6 +441,73 @@ Mouse Phenome Database 的**每只小鼠的记录**（死亡或退出研究时�
       {_v('m', 'mean', 'median_pct_change'):+.1f}%（论文
       {_v('m', 'mean', 'median_pct_change', 'published'):+.0f}%）。
     """)
+
+        # ---------------------------------------------------- DrugAge <-> ITP cross-check
+        st.subheader("交叉核对：DrugAge 中的 ITP 记录 vs 原始数据")
+        cc = queries.drugage_itp_crosscheck(con)
+        if cc.empty:
+            st.info("没有交叉核对结果（需要同时有 DrugAge 和 ITP 数据，然后重新 build）。")
+        else:
+            s = crosscheck.summary(cc)
+            st.markdown(f"""
+DrugAge 中有 {s['records']} 条 ITP 记录。每一条都按 **PubMed ID → MPD 参考文献 → 该论文的批次
+→ 同剂量、同开始年龄的组** 找到原始数据中对应的小鼠，然后重新计算寿命变化，再与 DrugAge 的数字比较。
+匹配完全按剂量和开始年龄进行；只有两组剂量、年龄都相同时，才用规范化后完全一致的名称区分。
+**不做模糊猜测，匹配不唯一的记录留给人工复核。**
+
+DrugAge 的"平均寿命变化"在不同论文中可能是中位数，也可能是平均数；ITP 论文还会按"合并实验点"或
+"各实验点平均"、"全部小鼠"或"活到开始给药年龄的小鼠"来汇总。所以每条记录都在这 8 种口径下重算，
+并给出最接近的那个。**严格**一列只看默认口径（合并实验点的中位数，全部小鼠）。
+""")
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("唯一匹配到原始数据", f"{s['matched']}/{s['records']}")
+            m2.metric("一致（严格：默认口径）", f"{s['avg_consistent_primary']}/{s['matched']}")
+            m3.metric("一致（宽松：任一口径）", f"{s['avg_consistent_any']}/{s['matched']}")
+            m4.metric("不显著被记为 0%", s["avg_recorded_as_zero"])
+            m5.metric("所有口径都不一致", s["avg_differs"])
+            st.caption(f"一致 = 相差不超过 ±{crosscheck.TOLERANCE_PP:g} 个百分点。"
+                       f"显著性：DrugAge 的 S/NS 与按实验点分层的 log-rank（p < 0.05）一致 "
+                       f"{s['sig_agrees']} 条、不一致 {s['sig_disagrees']} 条"
+                       "（论文可能用了别的检验）。")
+            CHECK_LABEL = {"consistent": "一致", "recorded_as_zero": "DrugAge 记为 0（不显著）",
+                           "differs": "不一致", "not_matched": "未匹配",
+                           "not_recomputed": "无法重算",
+                           "no_drugage_value": "DrugAge 无数值"}
+            pick = st.multiselect(
+                "只看", ["differs", "recorded_as_zero", "not_matched", "consistent"],
+                default=["differs", "recorded_as_zero", "not_matched"],
+                format_func=CHECK_LABEL.get)
+            view = cc[cc["avg_check"].isin(pick)] if pick else cc
+            st.dataframe(view, hide_index=True, column_config={
+                "record_id": "DrugAge 记录号", "compound_name": "化合物（DrugAge）",
+                "gender": "性别", "dosage": "剂量（DrugAge）", "age_at_initiation": "开始年龄",
+                "pubmed_id": st.column_config.NumberColumn("PubMed", format="%d"),
+                "match_status": "匹配状态", "match_note": "匹配说明", "cohort": "批次",
+                "group_code": "ITP 组", "mpd_compound_name": "化合物（MPD）",
+                "name_check": "名称是否一致",
+                "drugage_avg_pct": st.column_config.NumberColumn("DrugAge 平均寿命 %",
+                                                                 format="%.1f"),
+                "avg_best_value": st.column_config.NumberColumn("最接近的重算值 %",
+                                                                format="%.1f"),
+                "avg_best_definition": "最接近的口径",
+                "avg_check": "核对结果", "avg_consistent_primary": "严格口径一致",
+                "avg_spread": st.column_config.NumberColumn("各口径极差 %", format="%.1f"),
+                "logrank_p_stratified": st.column_config.NumberColumn("分层 log-rank p",
+                                                                      format="%.3g"),
+                "significance_check": "显著性是否一致",
+                "drugage_max_pct": st.column_config.NumberColumn("DrugAge 最大寿命 %",
+                                                                 format="%.1f"),
+                "max_check": "最大寿命核对"})
+            st.markdown("""
+**怎么读这张表**
+- **一致**：DrugAge 的数字能从原始数据算出来（已验证事实 + 统计重算）。
+- **DrugAge 记为 0（不显著）**：论文判定不显著时，DrugAge 常把变化写成 0%，
+  原始数据中的真实变化并不是 0。直接拿这些 0 做统计（如"平均效应"），会把结果压向 0。
+- **不一致**：所有口径都对不上。可能是录入错误、数据在发表后被修订，或者论文用了我们没复现的方法。
+  表格只说明**哪个数字不同**，不判断原因。
+- **未匹配**：剂量、开始年龄或给药方案在 DrugAge 与 MPD 之间不一致或不唯一
+  （例如亚甲蓝 27 vs 28 ppm），需要人工对照原文。
+""")
 
 # ---------------------------------------------------------------- stats -----------------------
 with tab_stats:

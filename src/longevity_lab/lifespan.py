@@ -8,6 +8,8 @@ Tables (always created; empty when ``fetch-itp`` has not been run):
 * ``itp_treatments``   - the treatment table printed on the MPD project page (verbatim texts)
 * ``itp_references``   - the numbered reference list on that page (with PubMed IDs)
 * ``itp_reproduction`` - published numbers vs recomputed ones (reproduce.py)
+* ``drugage_itp_crosscheck`` - every DrugAge ITP record recomputed from the raw data
+                         (crosscheck.py; built by ``crosscheck_table`` once DrugAge is cleaned)
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from typing import Any
 
 import pandas as pd
 
-from longevity_lab import config, reproduce
+from longevity_lab import config, crosscheck, reproduce
 from longevity_lab.provenance import list_snapshots, read_manifest
 from longevity_lab.sources import itp
 from longevity_lab.validate import CheckResult, match_treatment, validate_itp
@@ -46,6 +48,21 @@ SCHEMAS: dict[str, dict[str, str]] = {
         "reference": "string", "sex": "string", "site": "string", "statistic": "string",
         "published": "Float64", "recomputed": "Float64", "difference": "Float64",
         "matches": "boolean", "unit": "string"},
+    "drugage_itp_crosscheck": {
+        "record_id": "Int64", "drugage_id": "Int64", "compound_name": "string",
+        "gender": "string", "dosage": "string", "age_at_initiation": "string",
+        "pubmed_id": "Int64", "mpd_ref_number": "Int64", "match_status": "string",
+        "match_note": "string", "cohort": "string", "group_code": "string",
+        "mpd_compound_name": "string", "name_check": "string", "n_control": "Int64",
+        "n_treated": "Int64", "drugage_avg_pct": "Float64",
+        "drugage_avg_significance": "string", "pooled_median_pct": "Float64",
+        "site_mean_median_pct": "Float64", "km_median_pct": "Float64", "avg_check": "string",
+        "avg_consistent_primary": "boolean", "avg_best_definition": "string",
+        "avg_best_value": "Float64", "avg_difference": "Float64", "avg_spread": "Float64",
+        "avg_definitions": "string", "logrank_p_stratified": "Float64",
+        "significance_check": "string", "drugage_max_pct": "Float64",
+        "pooled_p90_pct": "Float64", "site_mean_p90_pct": "Float64", "max_check": "string",
+        "max_best_definition": "string", "max_definitions": "string"},
 }
 
 
@@ -60,6 +77,9 @@ def conform(table: str, df: pd.DataFrame | None) -> pd.DataFrame:
     return out[list(schema)]
 
 
+CROSSCHECK = "drugage_itp_crosscheck"
+
+
 @dataclass
 class Lifespan:
     tables: dict[str, pd.DataFrame]
@@ -72,7 +92,8 @@ def load(snapshot_id: str | None = None) -> Lifespan:
     if snapshot_id is not None:
         snaps = [s for s in snaps if s.name == snapshot_id]
     if not snaps:
-        return Lifespan({t: conform(t, None) for t in SCHEMAS}, [], [CheckResult(
+        return Lifespan({t: conform(t, None) for t in SCHEMAS if t != CROSSCHECK}, [],
+                        [CheckResult(
             "itp.data", "info", True,
             "ITP individual lifespan data not fetched (run `longevity-lab fetch-itp`)")])
     snap = snaps[-1]
@@ -119,3 +140,26 @@ def load(snapshot_id: str | None = None) -> Lifespan:
     return Lifespan({t: conform(t, df) for t, df in tables.items()},
                     [{"source": itp.SOURCE, "snapshot_id": snap.name,
                       "manifest_json": json.dumps(manifest, ensure_ascii=False)}], results)
+
+
+def crosscheck_table(clean_drugage: pd.DataFrame, life: Lifespan
+                     ) -> tuple[pd.DataFrame, list[CheckResult]]:
+    """DrugAge ITP records vs the raw ITP data (empty when ITP was not fetched)."""
+    t = life.tables
+    if t["itp_mice"].empty:
+        return conform(CROSSCHECK, None), []
+    df = crosscheck.compare(clean_drugage, t["itp_mice"], t["itp_treatments"],
+                            t["itp_references"])
+    s = crosscheck.summary(df)
+    msg = (f"DrugAge ITP records recomputed from raw ITP data: {s['matched']}/{s['records']} "
+           f"matched to a cohort group; average lifespan change consistent (+-"
+           f"{crosscheck.TOLERANCE_PP:g} pp) with the default definition for "
+           f"{s['avg_consistent_primary']}, with any published definition for "
+           f"{s['avg_consistent_any']}; {s['avg_recorded_as_zero']} non-significant results "
+           f"recorded as 0 % in DrugAge; {s['avg_differs']} differ under every definition; "
+           f"significance agrees with stratified log-rank for {s['sig_agrees']}, disagrees for "
+           f"{s['sig_disagrees']}")
+    bad = df[(df["avg_check"] == "differs") | (df["match_status"] == "no_candidate")]
+    res = [CheckResult("crosscheck.drugage_itp", "warning", bad.empty, msg, len(bad),
+                       [int(i) for i in bad["record_id"].head(20)])]
+    return conform(CROSSCHECK, df), res

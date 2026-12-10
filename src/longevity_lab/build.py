@@ -12,7 +12,8 @@ Tables:
   ``protein_pathways`` + views ``compound_mechanisms`` / ``compound_target_proteins`` /
   ``compound_pathways``. Tables always exist (empty when the sources were not fetched).
 * phase 3 (see lifespan.py): ``itp_mice``, ``itp_files``, ``itp_treatments``,
-  ``itp_references``, ``itp_reproduction`` (ITP individual-mouse lifespans; always exist).
+  ``itp_references``, ``itp_reproduction`` (ITP individual-mouse lifespans; always exist),
+  ``drugage_itp_crosscheck`` (DrugAge ITP records recomputed from the raw data).
 
 The database is written to a temp file and atomically moved into place.
 """
@@ -107,6 +108,8 @@ def build(
     results += ann.results
     life = lifespan.load()
     results += life.results
+    life.tables[lifespan.CROSSCHECK], cc_results = lifespan.crosscheck_table(clean, life)
+    results += cc_results
 
     if has_errors(results) and not force:
         raise ValidationFailed(results)

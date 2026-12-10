@@ -330,3 +330,12 @@ def itp_reproduction(con, reference: str) -> pd.DataFrame:
 
 def itp_files(con) -> pd.DataFrame:
     return con.execute("SELECT * FROM itp_files ORDER BY source_file").df()
+
+
+def drugage_itp_crosscheck(con, checks: Sequence[str] | None = None) -> pd.DataFrame:
+    sql = "SELECT * FROM drugage_itp_crosscheck"
+    params: list[Any] = []
+    if checks:
+        sql += " WHERE list_contains(?, avg_check) OR list_contains(?, match_status)"
+        params += [list(checks), list(checks)]
+    return con.execute(sql + " ORDER BY record_id", params).df()

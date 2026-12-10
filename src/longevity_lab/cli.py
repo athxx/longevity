@@ -102,6 +102,24 @@ def cmd_reproduce(args) -> int:
     return 0
 
 
+def cmd_crosscheck(args) -> int:
+    from longevity_lab import crosscheck, queries
+
+    df = queries.drugage_itp_crosscheck(queries.connect())
+    if df.empty:
+        print("No cross-check results (run `fetch-itp` then `build`).", file=sys.stderr)
+        return 1
+    for k, v in crosscheck.summary(df).items():
+        print(f"{k:24s} {v}")
+    cols = ["record_id", "compound_name", "gender", "cohort", "group_code", "drugage_avg_pct",
+            "avg_best_value", "avg_best_definition", "avg_check", "match_status"]
+    show = df[df["avg_check"].isin(["differs", "recorded_as_zero"])
+              | ~df["match_status"].eq("matched")]
+    with pd.option_context("display.width", 200, "display.max_colwidth", 45):
+        print("\nRecords needing attention:\n" + show[cols].round(1).to_string(index=False))
+    return 0
+
+
 def cmd_validate(args) -> int:
     snap_dir = resolve_snapshot(config.raw_dir(drugage.SOURCE), args.snapshot)
     raw, fmt = drugage.load_raw(snap_dir)
@@ -164,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("reference", nargs="?", default=reproduce.MILLER_2011.key,
                     choices=sorted(reproduce.REFERENCES))
     rp.set_defaults(func=cmd_reproduce)
+    sub.add_parser("crosscheck", help="DrugAge ITP records vs raw ITP lifespan data"
+                   ).set_defaults(func=cmd_crosscheck)
     st = sub.add_parser("status", help="show snapshots and database state")
     st.add_argument("-v", "--verbose", action="store_true")
     st.set_defaults(func=cmd_status)

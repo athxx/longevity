@@ -99,3 +99,21 @@ def test_itp_counts_and_checks(real_itp):
                                WHERE check_id LIKE 'itp.%' AND severity = 'error'
                                AND NOT passed""").fetchall()
     assert errs == []
+
+
+def test_drugage_itp_crosscheck(real_itp):
+    """Regression guard for the DrugAge <-> ITP cross-check (snapshots of 2026-12-10).
+
+    Facts checked against the original papers:
+    * record 2608 (rapamycin from 20 months, males; Harrison 2009, PMID 19587680): DrugAge 9 %
+      = the paper's mean of site mean-lifespan gains (5/8/15 %), reproduced only when counting
+      mice alive at the 600-day start.
+    * methylene blue: DrugAge 27 ppm, MPD 28 ppm -> no candidate group.
+    """
+    df = real_itp.execute("SELECT * FROM drugage_itp_crosscheck").df().set_index("record_id")
+    assert len(df) == 164 and (df["match_status"] == "matched").sum() >= 130
+    r = df.loc[2608]
+    assert r["avg_check"] == "consistent" and "mean, site_mean, alive at start" in \
+        r["avg_best_definition"]
+    assert set(df.loc[[2018, 2019], "match_status"]) == {"no_candidate"}
+    assert (df["avg_check"] == "recorded_as_zero").sum() >= 5
