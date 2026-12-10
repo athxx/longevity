@@ -32,7 +32,7 @@
 - **为什么重要**：我们的名称比较曾经忽略撇号，结果漏掉了这类错误（同类错误还有 S83、S84）。
 
 ## 3. S82 JSK：DrugAge 给的结构不是 JS-K
-文件：`curation/structure_review.toml`，`id = "S82"`（`ai_drafted`，只经过一遍复查）
+文件：`curation/structure_review.toml`，`id = "S82"`（`ai_drafted`：第三遍复查时新写的，还没有经过独立复查）
 
 - **核对什么**：DrugAge 引用[同一篇论文](https://pubmed.ncbi.nlm.nih.gov/33008901/)的果蝇记录（1708）写作 JSK，线虫记录（1706、1707）写作 JS-K，两组记录给的 PubChem 编号不同。先区分数据库写了什么，再判断论文本身能否确定实验用的是哪个分子。
 - **怎么看**：
@@ -62,5 +62,5 @@
 
 ---
 
-**另外**：`curation/` 里还有 S80–S86 共 7 条只经过一遍复查（`ai_drafted`），如果有时间也可以看。
+**另外**：`curation/` 里还有 S80–S86 共 7 条是第三遍复查时新写的（`ai_drafted`），还没有经过独立复查，如果有时间也可以看。
 看法同上：打开 PubChem 页面，对照名称和分子式。

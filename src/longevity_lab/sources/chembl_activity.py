@@ -19,7 +19,9 @@ responses are saved verbatim (JSON lines) like every other source.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -44,45 +46,85 @@ ASSAY_BATCH = 100
 FILES = ("molecules.jsonl", "activities.jsonl", "assays.jsonl", "targets.jsonl",
          "documents.jsonl")
 KEYS = ("molecules", "activities", "assays", "targets", "documents")
+SUPERSEDED_FILE = "superseded_attempts.jsonl"
+# The 2026-12-10 run got HTTP 500 for whole batches during two 5-15 min server-side windows,
+# longer than the client's per-request retries; the same batches succeeded later.
+RETRY_WAIT_S = 300
 
 
-def _batched(client: Client, resource: str, field: str, ids: list[str], batch: int,
-             extra: dict[str, Any]) -> list[dict]:
-    recs = []
+def _ok(recs: list[dict]) -> bool:
+    return all(r["status"] == 200 for r in recs)
+
+
+def _fetch_batches(client: Client, resource: str, field: str, ids: list[str], batch: int,
+             extra: dict[str, Any], superseded: list[dict],
+             retry_wait: float = RETRY_WAIT_S) -> list[dict]:
+    """Fetch ``ids`` in batches (following pagination).
+
+    A batch with any failed page is split in halves down to single IDs; single IDs that still
+    fail get one last try after ``retry_wait`` seconds. Every response of a failed attempt
+    (including its successful pages) goes to ``superseded``, so the returned list holds exactly
+    one final attempt per ID: no duplicate rows, and a remaining failure stays visible."""
+    recs: list[dict] = []
+    pending: list[list[str]] = []
+
+    def get(chunk: list[str]) -> list[dict]:
+        return chembl._get_all(client, resource, {f"{field}__in": ",".join(chunk), **extra})
+
+    def run(chunk: list[str]) -> None:
+        got = get(chunk)
+        if _ok(got):
+            recs.extend(got)
+            return
+        superseded.extend(got)
+        if len(chunk) == 1:
+            pending.append(chunk)
+            return
+        mid = len(chunk) // 2
+        run(chunk[:mid])
+        run(chunk[mid:])
+
     for i in range(0, len(ids), batch):
-        recs += chembl._get_all(client, resource,
-                                {f"{field}__in": ",".join(ids[i:i + batch]), **extra})
+        run(ids[i:i + batch])
+    if pending:
+        time.sleep(retry_wait)
+        for chunk in pending:
+            recs.extend(get(chunk))  # final attempt: kept (and counted) even if it fails
     return recs
 
 
 def fetch(inchikeys: Iterable[str], extra_parents: Iterable[str], dest_root: Path,
-          derived_from: dict[str, str], client: Client | None = None) -> Path:
+          derived_from: dict[str, str], client: Client | None = None,
+          retry_wait: float = RETRY_WAIT_S) -> Path:
     """``inchikeys``: analysis-structure InChIKeys; ``extra_parents``: ChEMBL parent IDs that a
     structure review accepted as the same compound in another representation."""
     client = client or Client(delay=0.2, timeout=180)
     keys = sorted(set(inchikeys))
+    superseded: list[dict] = []
+    batched = partial(_fetch_batches, superseded=superseded, retry_wait=retry_wait)
     with SnapshotWriter(dest_root) as snap:
         version = chembl.chembl_version(client)
-        mol_recs = _batched(client, "molecule", "molecule_structures__standard_inchi_key", keys,
-                            chembl.BATCH, {"only": MOLECULE_FIELDS})
+        mol_recs = batched(client, "molecule", "molecule_structures__standard_inchi_key", keys,
+                           chembl.BATCH, {"only": MOLECULE_FIELDS})
         mols = chembl._items(mol_recs, "molecules")
         parents = sorted({(m.get("molecule_hierarchy") or {}).get("parent_chembl_id")
                           or m["molecule_chembl_id"] for m in mols} | set(extra_parents))
-        act_recs = _batched(client, "activity", "parent_molecule_chembl_id", parents,
-                            PARENT_BATCH, {"pchembl_value__isnull": "false",
-                                           "only": ACTIVITY_FIELDS})
+        act_recs = batched(client, "activity", "parent_molecule_chembl_id", parents,
+                           PARENT_BATCH, {"pchembl_value__isnull": "false",
+                                          "only": ACTIVITY_FIELDS})
         acts = chembl._items(act_recs, "activities")
         assays = sorted({a["assay_chembl_id"] for a in acts if a.get("assay_chembl_id")})
         targets = sorted({a["target_chembl_id"] for a in acts if a.get("target_chembl_id")})
-        assay_recs = _batched(client, "assay", "assay_chembl_id", assays, ASSAY_BATCH,
-                              {"only": ASSAY_FIELDS})
-        tgt_recs = _batched(client, "target", "target_chembl_id", targets, chembl.BATCH, {})
+        assay_recs = batched(client, "assay", "assay_chembl_id", assays, ASSAY_BATCH,
+                             {"only": ASSAY_FIELDS})
+        tgt_recs = batched(client, "target", "target_chembl_id", targets, chembl.BATCH, {})
         docs = sorted({a["document_chembl_id"] for a in acts if a.get("document_chembl_id")})
-        doc_recs = _batched(client, "document", "document_chembl_id", docs, ASSAY_BATCH,
-                            {"only": DOCUMENT_FIELDS})
+        doc_recs = batched(client, "document", "document_chembl_id", docs, ASSAY_BATCH,
+                           {"only": DOCUMENT_FIELDS})
         groups = (mol_recs, act_recs, assay_recs, tgt_recs, doc_recs)
         for name, recs in zip(FILES, groups, strict=True):
             write_jsonl(snap.dir / name, recs)
+        write_jsonl(snap.dir / SUPERSEDED_FILE, superseded)
         all_recs = [r for g in groups for r in g]
         return snap.finish({
             "source": SOURCE, "source_name": "ChEMBL web services (bioactivity)",
@@ -100,6 +142,11 @@ def fetch(inchikeys: Iterable[str], extra_parents: Iterable[str], dest_root: Pat
                        "documents": len(docs)},
             "n_failed_requests": sum(r["error"] is not None or r["status"] != 200
                                      for r in all_recs),
+            "superseded_attempts": {
+                "file": SUPERSEDED_FILE, "n_responses": len(superseded),
+                "rule": "a batch with a failed page was re-fetched in halves down to single "
+                        f"IDs, then once more after {retry_wait:g} s; responses of the failed "
+                        "attempts are kept here and not used by build"},
             "tool": f"longevity-lab {__version__}",
         })
 

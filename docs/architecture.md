@@ -111,6 +111,11 @@ ChEMBL FTP ──fetch-chembl-structures──► chembl_bulk 快照（chemreps 
                + 视图 analogue_candidates
 ```
 
+`fetch-bioactivity` 遇到失败的批次（例如 ChEMBL 服务器临时返回 HTTP 500）时，会把这批拆成两半重试，
+一直拆到单个 ID；仍失败的 ID 等 5 分钟后再试一次。失败尝试的原始响应保存在
+`superseded_attempts.jsonl`，build 不读取它。这样主文件里每个 ID 只有最后一次尝试，不会产生重复行；
+仍失败的请求计入 `n_failed_requests`，并触发 `bioactivity.requests` 警告。
+
 设计要点：活性按**分析用结构**的 InChIKey 对应 ChEMBL，而不是 DrugAge 给的 CID（第二、三遍复核发现
 DrugAge 的一些 CID 是另一种分子）；类似物搜索在本地对官方发布文件做，结果可复现、不依赖在线
 相似性接口（每次约 15 秒），派生快照与原始快照分开存放。

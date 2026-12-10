@@ -186,6 +186,56 @@ def test_checks_and_views(snap):
     assert set(g["gene_symbol"]) == {"TESTG1"} and g["in_genage_human"].all()
 
 
+class FlakySession(ChemblSession):
+    """HTTP 500 for activity requests where ``fail(parent_ids, n_th_request_for_them)``."""
+
+    def __init__(self, fail):
+        super().__init__()
+        self.fail, self.seen = fail, {}
+
+    def get(self, url, params=None, timeout=None):
+        if url.endswith("/activity.json") and params:
+            ids = tuple(sorted(params["parent_molecule_chembl_id__in"].split(",")))
+            self.seen[ids] = self.seen.get(ids, 0) + 1
+            if self.fail(ids, self.seen[ids]):
+                return FakeResponse(b"server error", status=500)
+        return super().get(url, params, timeout)
+
+
+def flaky_fetch(tmp_path, fail):
+    keys, extra = B.fetch_inputs({"compound_structures": structures(),
+                                  "structure_reviews": REVIEWS})
+    session = FlakySession(fail)
+    d = chembl_activity.fetch(keys, extra, tmp_path, {"pubchem_structure": "T"},
+                              Client(session=session, delay=0, backoff=0, retries=0),
+                              retry_wait=0)
+    m = json.loads((d / "manifest.json").read_text())
+    return d, m, B.activities(chembl_activity.read(d)), session
+
+
+def test_failed_batch_is_split_and_retried(tmp_path):
+    # Every multi-parent batch fails; TEST_C alone fails once more, then succeeds after the wait.
+    d, m, acts, session = flaky_fetch(
+        tmp_path, lambda ids, n: len(ids) > 1 or (ids == ("CHEMBL_TEST_C",) and n == 1))
+    assert m["n_failed_requests"] == 0 and m["counts"]["activities"] == 5
+    assert acts["activity_id"].is_unique  # superseded attempts are not read back
+    assert session.seen[("CHEMBL_TEST_C",)] == 2
+    sup = m["superseded_attempts"]
+    assert sup["n_responses"] > 0
+    saved = [json.loads(x) for x in (d / sup["file"]).read_text().splitlines()]
+    assert len(saved) == sup["n_responses"] and all(r["status"] != 200 for r in saved)
+
+
+def test_persistent_failure_stays_visible(tmp_path):
+    _, m, acts, _ = flaky_fetch(tmp_path, lambda ids, n: "CHEMBL_TEST_C" in ids)
+    assert m["n_failed_requests"] == 1  # the final single-parent attempt
+    assert set(acts["parent_chembl_id"]) == {"CHEMBL_TEST_A"}
+    c = {r.check_id: r for r in B.checks(B.resolve(structures(), REVIEWS, MOLS), acts, m,
+                                         pd.DataFrame(columns=["parent_chembl_id",
+                                                               "target_chembl_id"]))}
+    assert not c["bioactivity.requests"].passed
+
+
 def test_load_without_snapshot_is_empty(lab_home):
     out = B.load({"compound_structures": structures()}, [])
     assert all(df.empty for df in out.tables.values())
