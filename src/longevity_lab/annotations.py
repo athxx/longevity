@@ -63,14 +63,15 @@ VIEWS = {
                cc.molecule_chembl_id, cc.parent_chembl_id, cm.chembl_pref_name, cm.max_phase,
                me.mec_id, me.mechanism_of_action, me.action_type, me.direct_interaction,
                me.mechanism_refs, me.target_chembl_id, t.target_name, t.target_type,
-               t.target_organism
+               t.target_organism, cs.structure_status AS analysis_structure_status
         FROM compound_chembl cc
         LEFT JOIN compound_identifiers ci USING (compound_key)
         LEFT JOIN (SELECT * FROM chembl_molecules
                    QUALIFY row_number() OVER (PARTITION BY molecule_chembl_id) = 1) cm
                USING (molecule_chembl_id)
         JOIN chembl_mechanisms me ON me.parent_chembl_id = cc.parent_chembl_id
-        LEFT JOIN chembl_targets t USING (target_chembl_id)""",
+        LEFT JOIN chembl_targets t ON t.target_chembl_id = me.target_chembl_id
+        LEFT JOIN compound_structures cs ON cs.compound_key = cc.compound_key""",
     # one row per (compound, mechanism, target protein component)
     "compound_target_proteins": """
         SELECT m.*, tc.accession, tc.component_description

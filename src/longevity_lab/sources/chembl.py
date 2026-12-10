@@ -7,9 +7,9 @@ active parent, e.g. metformin hydrochloride -> metformin) -> mechanism(s) -> tar
 accession(s) of the target's protein components.
 
 Evidence level: ChEMBL *mechanism* records are manually curated from drug labels, papers and
-other references (each carries ``mechanism_refs``). We deliberately do NOT import bioactivity
-assay data (IC50 etc.) at this stage: it is far larger and noisier, and a single binding assay
-is not evidence of a mechanism.
+other references (each carries ``mechanism_refs``). Bioactivity measurements (IC50 etc.) are a
+separate layer (``sources/chembl_activity.py``, phase 6): a single binding assay is not evidence
+of a mechanism.
 
 Absence of a mechanism means "not curated in ChEMBL", not "has no target". Mechanisms are curated
 mainly for approved and clinical-stage drugs.

@@ -234,6 +234,102 @@ def cmd_fetch_descriptors(args) -> int:
     return 0
 
 
+def _structure_tables(args):
+    from longevity_lab import annotations, structures
+
+    snap_dir = _latest(drugage.SOURCE, args.snapshot)
+    clean = clean_drugage(drugage.load_raw(snap_dir)[0], snap_dir.name)
+    ann = annotations.load(snap_dir.name, clean)
+    return clean, ann, structures.load(ann.tables, ann.snapshots)
+
+
+def cmd_fetch_bioactivity(args) -> int:
+    """ChEMBL pChEMBL activities for every usable analysis structure (phase 6)."""
+    from longevity_lab import bioactivity
+    from longevity_lab.sources import chembl_activity
+
+    _, _, st = _structure_tables(args)
+    ps_id = next((s["snapshot_id"] for s in st.snapshots
+                  if s["source"] == pubchem_structure.SOURCE), None)
+    if ps_id is None:
+        print("No pubchem_structure snapshot (run fetch-structures first).", file=sys.stderr)
+        return 1
+    keys, extra = bioactivity.fetch_inputs(st.tables)
+    print(f"Querying ChEMBL for {len(keys)} InChIKeys + {len(extra)} review-accepted parents "
+          "(this takes a while: ChEMBL is rate-limited politely)")
+    out = chembl_activity.fetch(keys, extra, config.raw_dir(chembl_activity.SOURCE),
+                                {pubchem_structure.SOURCE: ps_id})
+    m = read_manifest(out)
+    print(f"Saved {out}: {m['counts']}, {m['n_failed_requests']} failed requests")
+    return 0
+
+
+def cmd_fetch_chembl_structures(args) -> int:
+    from longevity_lab.sources import chembl_bulk
+
+    out = chembl_bulk.fetch(config.raw_dir(chembl_bulk.SOURCE))
+    m = read_manifest(out)
+    print(f"Saved {out}: {m['chemreps_file']} (SHA-256 verified against checksums.txt)")
+    return 0
+
+
+def cmd_analogues(args) -> int:
+    """--run: search the ChEMBL release file for analogues (minutes); else show results."""
+    from longevity_lab import analogues, queries
+    from longevity_lab.sources import chembl_bulk
+
+    if args.run:
+        clean, _, st = _structure_tables(args)
+        try:
+            bulk = _latest(chembl_bulk.SOURCE)
+        except FileNotFoundError:
+            print("No ChEMBL structure file (run fetch-chembl-structures).", file=sys.stderr)
+            return 1
+        ps_id = next((s["snapshot_id"] for s in st.snapshots
+                      if s["source"] == pubchem_structure.SOURCE), None)
+        out = analogues.run(clean, st.tables["compound_structures"], bulk,
+                            {pubchem_structure.SOURCE: ps_id, drugage.SOURCE: clean[
+                                "snapshot_id"].iloc[0]}, names=not args.no_names)
+        m = read_manifest(out)
+        print(f"Saved {out}: {m['counts']}; names: {m['names']}")
+        return 0
+    con = queries.connect()
+    q = queries.analogue_queries(con)
+    if q.empty:
+        print("No analogue search in the database (run `analogues --run`, then build).",
+              file=sys.stderr)
+        return 1
+    if args.compound:
+        print(queries.compound_analogues(con, args.compound, args.min_tanimoto)
+              .to_string(index=False))
+    else:
+        print(q.to_string(index=False))
+        print("\nCandidates (not in DrugAge; computed similarity = hypothesis, not evidence):")
+        print(queries.analogue_candidates(con, args.min_tanimoto).head(30)
+              .drop(columns="canonical_smiles").to_string(index=False))
+    return 0
+
+
+def cmd_bioactivity(args) -> int:
+    from longevity_lab import queries
+
+    con = queries.connect()
+    cov = queries.activity_coverage(con)
+    if cov.empty:
+        print("No bioactivity data (run fetch-bioactivity, build).", file=sys.stderr)
+        return 1
+    print(cov.to_string(index=False))
+    for r in con.execute("""SELECT check_id, message FROM validation_results
+                            WHERE check_id LIKE 'bioactivity.%'""").fetchall():
+        print(f"\n{r[0]}: {r[1]}")
+    if args.compound:
+        print(f"\nMeasured potency of {args.compound} (pChEMBL >= {args.min_pchembl}; "
+              "in-vitro measurements, not mechanisms):")
+        print(queries.compound_activity(con, args.compound, args.min_pchembl)
+              .drop(columns=["parent_chembl_id"]).head(40).to_string(index=False))
+    return 0
+
+
 def cmd_chemistry(args) -> int:
     from longevity_lab import queries
 
@@ -339,7 +435,8 @@ def cmd_build(args) -> int:
 def cmd_status(args) -> int:
     for source in (drugage.SOURCE, pubmed.SOURCE, pubchem.SOURCE, chembl.SOURCE,
                    reactome.SOURCE, itp.SOURCE, pmc.SOURCE, pubchem_structure.SOURCE,
-                   hagr.SOURCE, alliance.SOURCE, pubchem_descriptors.SOURCE):
+                   hagr.SOURCE, alliance.SOURCE, pubchem_descriptors.SOURCE,
+                   "chembl_activity", "chembl_bulk"):
         snaps = list_snapshots(config.raw_dir(source))
         latest = f", latest {snaps[-1].name}" if snaps else ""
         print(f"{source}: {len(snaps)} snapshot(s){latest}")
@@ -390,6 +487,24 @@ def main(argv: list[str] | None = None) -> int:
                         "analysis structures (RDKit cross-check)")
     fd.add_argument("--snapshot", help="DrugAge snapshot id (default: latest)")
     fd.set_defaults(func=cmd_fetch_descriptors)
+    fb = sub.add_parser("fetch-bioactivity", help="ChEMBL pChEMBL activities for the analysis "
+                        "structures (phase 6)")
+    fb.add_argument("--snapshot", help="DrugAge snapshot id (default: latest)")
+    fb.set_defaults(func=cmd_fetch_bioactivity)
+    sub.add_parser("fetch-chembl-structures", help="ChEMBL release structure file (chemreps) "
+                   "for the analogue search").set_defaults(func=cmd_fetch_chembl_structures)
+    an = sub.add_parser("analogues", help="ChEMBL structural analogues of compounds with "
+                        "replicated lifespan extension")
+    an.add_argument("compound", nargs="?")
+    an.add_argument("--run", action="store_true", help="run the search (several minutes)")
+    an.add_argument("--no-names", action="store_true", help="skip ChEMBL name lookup")
+    an.add_argument("--min-tanimoto", type=float, default=0.7)
+    an.add_argument("--snapshot", help="DrugAge snapshot id (default: latest)")
+    an.set_defaults(func=cmd_analogues)
+    ba = sub.add_parser("bioactivity", help="ChEMBL measured potency per compound and target")
+    ba.add_argument("compound", nargs="?")
+    ba.add_argument("--min-pchembl", type=float, default=0.0)
+    ba.set_defaults(func=cmd_bioactivity)
     ch = sub.add_parser("chemistry", help="RDKit descriptors, PubChem agreement, neighbours")
     ch.add_argument("compound", nargs="?", help="DrugAge compound name: list nearest neighbours")
     ch.set_defaults(func=cmd_chemistry)

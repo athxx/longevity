@@ -451,3 +451,69 @@ def chemical_space(con) -> pd.DataFrame:
     return con.execute("""SELECT c.*, d.mol_wt, d.clogp, d.tpsa, d.murcko_scaffold
                           FROM chemical_space c JOIN compound_descriptors d USING (compound_key)
                           ORDER BY compound_name""").df()
+
+
+# ---------------------------------------------------------------- phase 6
+
+def compound_activity(con, compound_name: str, min_pchembl: float = 0.0) -> pd.DataFrame:
+    """Measured potency per target for one compound (ChEMBL pChEMBL; 6 = 1 uM, 9 = 1 nM)."""
+    return con.execute("""
+        SELECT target_name, target_organism, target_type, median_pchembl, min_pchembl,
+               max_pchembl, n_activities, n_assays, n_documents, standard_types, assay_types,
+               max_confidence, is_mechanism_target, target_chembl_id, parent_chembl_id
+        FROM compound_target_activity
+        WHERE compound_name = ? AND median_pchembl >= ?
+        ORDER BY median_pchembl DESC, n_documents DESC""", [compound_name, min_pchembl]).df()
+
+
+def activity_records(con, compound_name: str, target_chembl_id: str) -> pd.DataFrame:
+    """The individual ChEMBL activities behind one (compound, target) summary."""
+    return con.execute("""
+        SELECT a.activity_id, a.standard_type, a.standard_relation, a.standard_value,
+               a.standard_units, a.pchembl_value, a.assay_type, a.confidence_score,
+               a.assay_description, a.document_chembl_id, a.pubmed_id, a.document_year,
+               a.data_validity_comment, a.usable, a.raw_line
+        FROM chembl_activities a
+        JOIN compound_activity_molecules m USING (parent_chembl_id)
+        WHERE m.compound_name = ? AND a.target_chembl_id = ?
+        ORDER BY a.pchembl_value DESC""", [compound_name, target_chembl_id]).df()
+
+
+def activity_ageing_genes(con, min_pchembl: float = 6.0) -> pd.DataFrame:
+    return con.execute("""
+        SELECT compound_name, gene_symbol, target_name, median_pchembl, n_activities,
+               n_documents, in_genage_human, genage_why, in_cellage, cellage_senescence_effects,
+               is_mechanism_target
+        FROM compound_activity_ageing_genes WHERE median_pchembl >= ?
+        ORDER BY gene_symbol, median_pchembl DESC""", [min_pchembl]).df()
+
+
+def activity_coverage(con) -> pd.DataFrame:
+    return con.execute("""SELECT match_method, count(*) AS n_compounds
+                          FROM compound_activity_molecules GROUP BY 1 ORDER BY 2 DESC""").df()
+
+
+def analogue_queries(con) -> pd.DataFrame:
+    return con.execute("""SELECT compound_name, n_papers_increase, n_papers_decrease,
+                                 n_papers_total, species, n_hits, found_itself,
+                                 search_smiles_source
+                          FROM analogue_queries ORDER BY n_papers_increase DESC,
+                                 compound_name""").df()
+
+
+def compound_analogues(con, compound_name: str, min_tanimoto: float = 0.7,
+                       status: str | None = "not_in_drugage") -> pd.DataFrame:
+    return con.execute("""
+        SELECT rank, chembl_id, chembl_pref_name, max_phase, round(tanimoto, 3) AS tanimoto,
+               drugage_status, drugage_match, canonical_smiles
+        FROM compound_analogues
+        WHERE query_name = ? AND tanimoto >= ? AND (? IS NULL OR drugage_status = ?)
+        ORDER BY tanimoto DESC, rank""", [compound_name, min_tanimoto, status, status]).df()
+
+
+def analogue_candidates(con, min_tanimoto: float = 0.7) -> pd.DataFrame:
+    return con.execute("""
+        SELECT chembl_id, chembl_pref_name, max_phase, round(best_tanimoto, 3) AS best_tanimoto,
+               most_similar_to, n_query_compounds, similar_to, canonical_smiles
+        FROM analogue_candidates WHERE best_tanimoto >= ?
+        ORDER BY n_query_compounds DESC, best_tanimoto DESC""", [min_tanimoto]).df()

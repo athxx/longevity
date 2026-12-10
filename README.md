@@ -36,6 +36,11 @@ uv run longevity-lab fetch-descriptors    # PubChem 计算性质（与 RDKit 交
 uv run longevity-lab chemistry [化合物名]  # RDKit 描述符、与 PubChem 的一致性、结构最相似的化合物
 uv run longevity-lab fetch-alliance       # Alliance 同源基因（人类 ↔ 线虫/果蝇/酵母/小鼠等）
 uv run longevity-lab genes                # 化合物靶点中的衰老相关基因；DrugAge 物种的最长寿命
+uv run longevity-lab fetch-bioactivity    # 第六阶段：ChEMBL 实验活性（pChEMBL），按复核后的结构对应
+uv run longevity-lab bioactivity [化合物名] # 每个化合物测得作用的靶点、强度（pChEMBL）
+uv run longevity-lab fetch-chembl-structures  # ChEMBL 发布版全部结构（约 290 MB，官方 SHA-256 校验）
+uv run longevity-lab analogues --run      # 在 ChEMBL 中搜索"多篇论文报告延寿"化合物的结构类似物（数分钟）
+uv run longevity-lab analogues [化合物名]   # 查看类似物（DrugAge 中没有记录的 = 研究线索，不是结论）
 uv run longevity-lab build --snapshot 20261209T111029Z   # 用指定快照构建（可复现旧结果）
 uv run pytest                              # 全部测试（真实数据测试在数据不存在时自动跳过）
 uv run pytest -m realdata                  # 仅针对本地真实数据的测试

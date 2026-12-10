@@ -9,5 +9,6 @@ __pycache__/
 # Data is reproducible via `longevity-lab fetch-*` + `build`; never commit bulk data.
 data/raw/**
 data/processed/**
+data/derived/**
 !data/raw/.gitkeep
 !data/processed/.gitkeep

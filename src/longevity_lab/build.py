@@ -18,6 +18,10 @@ Tables:
   compound), ``structure_reviews``, ``structure_review_evidence`` (always exist).
 * phase 5 (see chemistry.py): ``compound_descriptors``, ``compound_similarity``,
   ``chemical_space`` (RDKit, only on usable analysis structures; always exist).
+* phase 6 (see bioactivity.py, analogues.py): ``compound_activity_molecules``,
+  ``chembl_activities``, ``activity_target_genes`` + views ``compound_target_activity`` /
+  ``compound_activity_ageing_genes``; ``analogue_queries``, ``compound_analogues`` + view
+  ``analogue_candidates`` (always exist, empty when not fetched / not run).
 * phase 4d (see ageing_genes.py): ``genage_human``, ``genage_models``, ``cellage``, ``anage``,
   ``target_component_genes`` + views ``compound_ageing_genes`` / ``drugage_species_longevity``
   (HAGR; tables always exist, empty when not fetched).
@@ -41,7 +45,9 @@ import pandas as pd
 from longevity_lab import (
     __version__,
     ageing_genes,
+    analogues,
     annotations,
+    bioactivity,
     chemistry,
     config,
     curation,
@@ -130,6 +136,10 @@ def build(
     results += struct.results
     chem = chemistry.load(struct.tables, struct.snapshots)
     results += chem.results
+    bio = bioactivity.load(struct.tables, struct.snapshots, ann.tables)
+    results += bio.results
+    ana = analogues.load(clean, struct.tables, ann.tables)
+    results += ana.results
     genes = ageing_genes.load(ann.snapshots, clean["species"])
     results += genes.results
     life = lifespan.load()
@@ -150,8 +160,8 @@ def build(
     if pm_dir:
         snapshots.append({"source": pubmed.SOURCE, "snapshot_id": pm_dir.name,
                           "manifest_json": json.dumps(read_manifest(pm_dir), ensure_ascii=False)})
-    snapshots += (ann.snapshots + struct.snapshots + chem.snapshots + genes.snapshots
-                  + life.snapshots + cur.snapshots)
+    snapshots += (ann.snapshots + struct.snapshots + chem.snapshots + bio.snapshots
+                  + ana.snapshots + genes.snapshots + life.snapshots + cur.snapshots)
     vres = pd.DataFrame([{**r.to_dict(), "example_record_ids": json.dumps(r.example_record_ids)}
                          for r in results])
     info = pd.DataFrame([{"built_at_utc": utc_now().isoformat(),
@@ -173,12 +183,14 @@ def build(
                      else pd.DataFrame(columns=release_diff.COLUMNS, dtype="string"))
         con.execute("CREATE TABLE drugage_release_diff AS SELECT * FROM _df")
         con.unregister("_df")
-        layers = [ann.tables, struct.tables, chem.tables, genes.tables, life.tables, cur.tables]
+        layers = [ann.tables, struct.tables, chem.tables, bio.tables, ana.tables, genes.tables,
+                  life.tables, cur.tables]
         for name, df in {k: v for t in layers for k, v in t.items()}.items():
             con.register("_df", df)
             con.execute(f"CREATE TABLE {name} AS SELECT * FROM _df")
             con.unregister("_df")
-        for name, sql in {**annotations.VIEWS, **ageing_genes.VIEWS}.items():
+        for name, sql in {**annotations.VIEWS, **ageing_genes.VIEWS, **bioactivity.VIEWS,
+                          **analogues.VIEWS}.items():
             con.execute(f"CREATE VIEW {name} AS {sql}")
         if articles is not None and not articles.empty:
             con.register("_df", articles)

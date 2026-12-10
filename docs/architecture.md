@@ -98,6 +98,23 @@ pubchem_structure 快照 ──fetch-descriptors──► pubchem_descriptors �
                ─► compound_descriptors / compound_similarity / chemical_space
 ```
 
+### 第六阶段：实验活性与结构类似物
+
+```
+compound_structures（复核后的分析用结构）
+   ──fetch-bioactivity──► chembl_activity 快照（分子 / 活性 / 实验 / 靶点 / 文献，ChEMBL API 原始响应）
+        build: bioactivity.load ─► compound_activity_molecules / chembl_activities /
+               activity_target_genes + 视图 compound_target_activity / compound_activity_ageing_genes
+ChEMBL FTP ──fetch-chembl-structures──► chembl_bulk 快照（chemreps 文件 + 官方 checksums）
+   ──analogues --run（本地 RDKit，多进程）──► data/derived/analogues/<id>/（派生快照，manifest 记录输入与参数）
+        build: analogues.load（按 InChIKey 与 DrugAge 比对）─► analogue_queries / compound_analogues
+               + 视图 analogue_candidates
+```
+
+设计要点：活性按**分析用结构**的 InChIKey 对应 ChEMBL，而不是 DrugAge 给的 CID（第二、三遍复核发现
+DrugAge 的一些 CID 是另一种分子）；类似物搜索在本地对官方发布文件做，结果可复现、不依赖在线
+相似性接口（每次约 15 秒），派生快照与原始快照分开存放。
+
 ## 数据库表
 
 | 表 | 内容 |

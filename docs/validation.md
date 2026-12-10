@@ -45,6 +45,12 @@
 | 同源基因 | Alliance 文件 SHA-256（`alliance.checksums`）、表头逐字一致（`alliance.columns`） | error |
 | 同源基因 | 人类同源对数（`alliance.orthologs`）；GenAge 模式生物基因有人类同源基因的比例（`alliance.genage_models`） | info |
 | HAGR | 行数与 release.html（`hagr.rows`）；人类靶点基因在 GenAge / CellAge 的覆盖（`hagr.target_genes`）；DrugAge 物种在 AnAge 的覆盖与大小写写法（`hagr.anage_species`） | info |
+| 实验活性 | ChEMBL 活性快照 SHA-256（`chembl_activity.checksums`） | error |
+| 实验活性 | 请求失败（`bioactivity.requests`）；复核后新对应的 ChEMBL 母体没有被查询（`bioactivity.queried`，需重新 fetch）；pChEMBL 与 −log₁₀(标准值) 不一致（`bioactivity.pchembl`，解析校验） | warning |
+| 实验活性 | 对应方式统计与覆盖（`bioactivity.coverage`）；整理机制靶点中有活性测量的比例（`bioactivity.mechanism_targets`）；整理机制所属化合物的结构被复核排除（`annotations.mechanism_structure`） | info |
+| 结构类似物 | 类似物派生快照 SHA-256（`analogues.checksums`） | error |
+| 结构类似物 | 查询化合物或其结构在搜索后有变化（`analogues.inputs`，需重新运行）；在 ChEMBL 文件中存在的查询化合物没有以相似度 1 找到自己（`analogues.self_match`，搜索正确性校验） | warning |
+| 结构类似物 | 命中数、DrugAge 中有 / 无记录的分布（`analogues.summary`） | info |
 | 人工复核 | 复核文件结构：结论 / 类别 / 复核人在允许的取值内、编号唯一、记录号存在、`resolve_to` 的组和别名代号在 ITP 文件中存在（`curation.schema`） | error |
 | 人工复核 | 每条引文都能在所引原文（PMC 全文 / PubMed 摘要 / MPD 项目页）中逐字找到（`curation.quotes`） | error |
 | 人工复核 | 原文没有下载，引文无法核对（`curation.quotes_unchecked`）；证据来自 DrugAge 记录所引论文以外的文章（`curation.same_paper`） | warning |

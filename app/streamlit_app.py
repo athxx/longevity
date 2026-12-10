@@ -13,7 +13,7 @@ import streamlit as st
 from longevity_lab import ageing_genes, charts, config, crosscheck, queries, reproduce, survival
 from longevity_lab.charts import SIG_LABEL, SIG_ORDER
 from longevity_lab.clean import normalize_name
-from longevity_lab.sources import alliance, chembl, hagr, pubchem, reactome
+from longevity_lab.sources import alliance, chembl, chembl_bulk, hagr, pubchem, reactome
 from longevity_lab.sources import itp as itp_source
 
 st.set_page_config(page_title="Longevity Lab · DrugAge", layout="wide")
@@ -118,11 +118,11 @@ REC_COLS = {
 # Compounds in the current filter, most-studied first (used by several tabs).
 names = records["compound_name"].value_counts().index.tolist()
 
-(tab_search, tab_mech, tab_struct, tab_chem, tab_genes, tab_itp, tab_stats, tab_refs,
+(tab_search, tab_mech, tab_struct, tab_chem, tab_act, tab_genes, tab_itp, tab_stats, tab_refs,
  tab_quality, tab_source) = st.tabs(
     ["化合物与研究结果", "作用机制（靶点 · 通路）", "化学结构", "化学空间 · 相似性",
-     "衰老基因 · 物种寿命", "ITP 小鼠生存分析", "统计图表", "文献来源", "数据质量与局限性",
-     "数据来源与引用"])
+     "实验活性 · 结构类似物", "衰老基因 · 物种寿命", "ITP 小鼠生存分析", "统计图表",
+     "文献来源", "数据质量与局限性", "数据来源与引用"])
 
 # ---------------------------------------------------------------- search ----------------------
 with tab_search:
@@ -416,6 +416,125 @@ with tab_chem:
             st.caption("PubChem 的 XLogP3 与 RDKit 的 Crippen cLogP 是不同的估算方法，"
                        "数值不同是正常的；TPSA 两者定义接近，应基本一致。")
 
+with tab_act:
+    cov = queries.activity_coverage(con)
+    st.subheader("ChEMBL 实验活性：化合物在体外实验中对哪些蛋白有作用、作用多强")
+    if cov.empty:
+        st.info("尚未获取 ChEMBL 活性数据。运行 `uv run longevity-lab fetch-bioactivity`，"
+                "然后 `build`。")
+    else:
+        st.markdown("""
+- **活性数据**：论文里报告的体外实验结果，例如"化合物 X 抑制蛋白 Y 的 IC50 = 10 nM"
+  （IC50 = 把蛋白活性抑制一半所需的浓度）。ChEMBL 从论文中整理出来。
+- **pChEMBL** 把不同类型的测量（IC50、EC50、Ki、Kd 等）换成同一个刻度：
+  pChEMBL = −log₁₀(摩尔浓度)。**6 = 1 µM，7 = 100 nM，9 = 1 nM，数值越大作用越强。**
+  只导入有 pChEMBL 值的结果（有确切数值的剂量-反应实验），所以"没有数据"只表示没有可比较的测量，
+  **不表示没有作用**。
+- 【已验证事实】"在某个实验中测得 pChEMBL = 7"。
+- 【不能推出】体外对蛋白有作用 ≠ 这就是它延长寿命的机制；一次实验也可能有误差。
+  "作用机制"页的靶点是人工整理的机制，本页是原始测量，两者用"是整理机制靶点"一列对应。
+- 化合物用**复核后的分析用结构**（"化学结构"页）对应到 ChEMBL，只用 InChIKey 完全一致，
+  或经复核确认是同一化合物的不同写法；立体异构体不同的不使用（立体异构体的活性可以差很多）。
+""")
+        st.dataframe(cov, hide_index=True, column_config={
+            "match_method": "对应方式", "n_compounds": "化合物数"})
+        st.caption("analysis_inchikey = InChIKey 完全一致；"
+                   "review_same_compound = 复核确认同一化合物；"
+                   "stereo_differs = ChEMBL 只有另一个立体异构体（不使用）；"
+                   "ambiguous = 一个 InChIKey 对应多个 ChEMBL 母体（不使用）；"
+                   "not_in_chembl = ChEMBL 中没有。")
+        act_names = con.execute("""SELECT DISTINCT compound_name FROM compound_target_activity
+                                   ORDER BY 1""").df()["compound_name"].tolist()
+        c1, c2 = st.columns([3, 1])
+        apick = c1.selectbox("选择化合物", act_names, index=None, key="act_pick",
+                             placeholder=f"{len(act_names)} 个化合物有活性数据")
+        minp = c2.number_input("最低 pChEMBL（中位数）", 0.0, 12.0, 6.0, 0.5, key="act_min")
+        if apick:
+            ta = queries.compound_activity(con, apick, minp)
+            st.dataframe(ta.drop(columns=["parent_chembl_id"]), hide_index=True,
+                         column_config={
+                             "target_name": "靶点", "target_organism": "物种",
+                             "target_type": "靶点类型", "median_pchembl": "pChEMBL 中位数",
+                             "min_pchembl": "最小", "max_pchembl": "最大",
+                             "n_activities": "测量数", "n_assays": "实验数",
+                             "n_documents": "文献数", "standard_types": "测量类型",
+                             "assay_types": "实验类型", "max_confidence": "靶点置信度",
+                             "is_mechanism_target": "是整理机制靶点",
+                             "target_chembl_id": "ChEMBL 靶点"})
+            st.caption("实验类型：B = 结合实验，F = 功能实验。靶点置信度 9 = 实验直接针对单个蛋白；"
+                       "较低的值表示靶点是蛋白复合物、同源蛋白、细胞系或生物体。"
+                       "已去掉 ChEMBL 标注为数据可疑（data_validity_comment）或可能重复的测量。")
+            tsel = st.selectbox("查看某个靶点的每一条测量", ta["target_chembl_id"].tolist(),
+                                format_func=lambda x: ta.set_index("target_chembl_id")
+                                .loc[x, "target_name"], index=None, key="act_target")
+            if tsel:
+                st.dataframe(queries.activity_records(con, apick, tsel), hide_index=True)
+                st.caption("每条测量可追溯：activity_id → ChEMBL "
+                           "https://www.ebi.ac.uk/chembl/api/data/activity/<activity_id>.json；"
+                           "pubmed_id = 原始论文；raw_line = 快照 activities.jsonl 中的行号。")
+        st.markdown("**测得作用的人类靶点中，哪些是已知衰老相关基因**（只用靶点置信度 9 的"
+                    "单蛋白实验，按 pChEMBL 中位数筛选）")
+        st.dataframe(queries.activity_ageing_genes(con, minp), hide_index=True, column_config={
+            "compound_name": "化合物", "gene_symbol": "基因", "target_name": "靶点",
+            "median_pchembl": "pChEMBL 中位数", "n_activities": "测量数", "n_documents": "文献数",
+            "in_genage_human": "GenAge", "genage_why": "GenAge 收录理由",
+            "in_cellage": "CellAge", "cellage_senescence_effects": "CellAge：对细胞衰老的作用",
+            "is_mechanism_target": "是整理机制靶点"})
+        st.caption("【统计关联】化合物在体外对该蛋白有作用，且该基因被 GenAge / CellAge 收录。"
+                   "不说明作用方向，也不说明化合物通过它影响寿命。")
+        for r in con.execute("""SELECT check_id, message FROM validation_results
+                                WHERE check_id LIKE 'bioactivity.%'""").fetchall():
+            st.caption(f"`{r[0]}`：{r[1]}")
+
+    st.divider()
+    st.subheader("结构类似物：与\"多篇论文报告延寿\"的化合物结构相似、但 DrugAge 中没有记录的分子")
+    aq = queries.analogue_queries(con)
+    if aq.empty:
+        st.info("尚未运行类似物搜索。运行 `uv run longevity-lab fetch-chembl-structures`，"
+                "然后 `uv run longevity-lab analogues --run`，再 `build`。")
+    else:
+        st.markdown(f"""
+- **出发点**：{len(aq)} 个化合物，在 DrugAge 中至少有 **2 篇不同论文**报告平均寿命显著延长
+  （任何物种）。这个"至少 2 篇"是我们定的规则，用来排除只有一篇报告的结果。
+- **搜索范围**：ChEMBL 发布版中的全部化合物结构（约 250 万个），用与"化学空间"页相同的
+  Morgan 指纹计算 Tanimoto 相似度。
+- **"DrugAge 中没有记录"** 只表示 DrugAge 里没有这个结构的寿命实验，**不表示没人研究过**。
+- 【科学假设】结构相似的分子可能有相似的作用——只是研究线索，例外很多；动物结果也不能外推到人。
+  **这里不是用药建议。**
+""")
+        st.dataframe(aq, hide_index=True, column_config={
+            "compound_name": "出发化合物", "n_papers_increase": "报告显著延寿的论文数",
+            "n_papers_decrease": "报告显著缩短寿命的论文数", "n_papers_total": "论文总数",
+            "species": "报告延寿的物种", "n_hits": "相似分子数 (≥0.6)",
+            "found_itself": "在 ChEMBL 中找到自身",
+            "search_smiles_source": "用于比较的结构写法"})
+        st.caption("同一个分子可以有不同的写法（互变异构体：氢原子和双键的位置不同），指纹会因此不同"
+                   "——例如二甲双胍在 PubChem 和 ChEMBL 中的写法，相似度只有 0.36。所以出发化合物"
+                   "在 ChEMBL 中存在时，用 ChEMBL 自己的写法（chembl）比较；否则用分析用结构"
+                   "（pubchem_analysis），这时相似度可能被低估。")
+        mint = st.slider("最低相似度（Tanimoto）", 0.6, 1.0, 0.7, 0.05, key="ana_min")
+        cand = queries.analogue_candidates(con, mint)
+        st.markdown(f"**{len(cand)}** 个 DrugAge 中没有记录的分子（相似度 ≥ {mint}）。"
+                    "\"相似的出发化合物数\"越多，说明它同时像好几个延寿化合物。")
+        st.dataframe(cand, hide_index=True, column_config={
+            "chembl_id": "ChEMBL ID", "chembl_pref_name": "ChEMBL 名称",
+            "max_phase": "最高研发阶段", "best_tanimoto": "最高相似度",
+            "most_similar_to": "最像的出发化合物", "n_query_compounds": "相似的出发化合物数",
+            "similar_to": "相似的出发化合物", "canonical_smiles": "结构 (SMILES)"})
+        st.caption("最高研发阶段（ChEMBL max_phase）：4 = 已批准药物，1–3 = 临床试验阶段，"
+                   "空 = 未进入临床或 ChEMBL 名称查询未完成。")
+        qpick = st.selectbox("查看某个出发化合物的相似分子", aq["compound_name"].tolist(),
+                             index=None, key="ana_pick")
+        if qpick:
+            st.dataframe(queries.compound_analogues(con, qpick, mint, None), hide_index=True,
+                         column_config={"drugage_status": "DrugAge 状态",
+                                        "drugage_match": "对应的 DrugAge 化合物"})
+            st.caption("in_drugage = 同一结构在 DrugAge 中有记录；same_skeleton_as_drugage = "
+                       "骨架相同但立体构型 / 电荷等不同；not_in_drugage = DrugAge 中没有记录。")
+        for r in con.execute("""SELECT check_id, message FROM validation_results
+                                WHERE check_id LIKE 'analogues.%'""").fetchall():
+            st.caption(f"`{r[0]}`：{r[1]}")
+
 with tab_genes:
     if not queries.hagr_available(con):
         st.info("尚未获取 GenAge / CellAge / AnAge。运行 `uv run longevity-lab fetch-hagr`，"
@@ -435,7 +554,7 @@ with tab_genes:
 - 【统计关联】两者放在一起只是**重叠**，不说明化合物通过 G 影响寿命。
 - 【科学假设】“抑制一个促进细胞衰老的基因可能延缓衰老”只是假设，本页不做方向推断。
 - 局限：ChEMBL 靶点是**人类**蛋白，而 DrugAge 大多数实验在线虫、果蝇里做；
-  模式生物中的对应基因（同源基因）没有做映射。
+  模式生物中的对应基因见本页下方“经同源基因连到模式生物的衰老基因”（计算预测）。
 """)
         gs = queries.ageing_gene_summary(con)
         st.dataframe(gs, hide_index=True, column_config={
@@ -935,6 +1054,12 @@ with tab_source:
         {"来源": "HAGR CellAge", "用途": "细胞衰老相关基因", "许可": hagr.LICENSE,
          "许可链接": hagr.LICENSE_URL, "引用": hagr.CELLAGE_CITATION,
          "快照": snaps.get("hagr", {}).get("snapshot_id")},
+        {"来源": "ChEMBL 活性数据", "用途": "体外实验测得的活性（pChEMBL）", "许可": chembl.LICENSE,
+         "许可链接": chembl.LICENSE_URL, "引用": chembl.CITATION,
+         "快照": snaps.get("chembl_activity", {}).get("snapshot_id")},
+        {"来源": "ChEMBL 发布版结构文件", "用途": "结构类似物搜索", "许可": chembl.LICENSE,
+         "许可链接": chembl.LICENSE_URL, "引用": chembl_bulk.CITATION,
+         "快照": snaps.get("chembl_bulk", {}).get("snapshot_id")},
     ]), hide_index=True, column_config={"许可链接": LINK("许可链接")})
     st.subheader("数据快照与来源清单 (manifest)")
     for s in snaps.values():

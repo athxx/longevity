@@ -25,7 +25,11 @@ def test_build_tables_and_provenance(built):
     tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
     from longevity_lab.ageing_genes import SCHEMAS as GENE_SCHEMAS
     from longevity_lab.ageing_genes import VIEWS as GENE_VIEWS
+    from longevity_lab.analogues import SCHEMAS as ANA_SCHEMAS
+    from longevity_lab.analogues import VIEWS as ANA_VIEWS
     from longevity_lab.annotations import SCHEMAS, VIEWS
+    from longevity_lab.bioactivity import SCHEMAS as BIO_SCHEMAS
+    from longevity_lab.bioactivity import VIEWS as BIO_VIEWS
     from longevity_lab.chemistry import SCHEMAS as CHEM_SCHEMAS
     from longevity_lab.curation import SCHEMAS as CURATION_SCHEMAS
     from longevity_lab.lifespan import SCHEMAS as ITP_SCHEMAS
@@ -34,7 +38,8 @@ def test_build_tables_and_provenance(built):
     assert tables == {"drugage", "drugage_raw", "pubmed_articles", "dataset_snapshots",
                       "validation_results", "build_info", "drugage_release_diff", *SCHEMAS,
                       *VIEWS, *ITP_SCHEMAS, *CURATION_SCHEMAS, *STRUCTURE_SCHEMAS,
-                      *GENE_SCHEMAS, *GENE_VIEWS, *CHEM_SCHEMAS}
+                      *GENE_SCHEMAS, *GENE_VIEWS, *CHEM_SCHEMAS, *BIO_SCHEMAS, *BIO_VIEWS,
+                      *ANA_SCHEMAS, *ANA_VIEWS}
     # the manual review tables exist but are empty without a curation/ file
     assert con.execute("SELECT count(*) FROM curation_reviews").fetchone()[0] == 0
     # ITP tables exist but are empty when fetch-itp was not run

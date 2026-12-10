@@ -209,3 +209,46 @@ def test_second_pass_structures_and_chemistry(real_itp):
         pytest.skip("chemistry not built")
     assert d["parse_ok"].all() and d["formula_matches"].all()
     assert set(d["structure_status"]) <= {"single_component", "salt_parent", "reviewed"}
+
+
+def test_phase6_analogues(real_itp):
+    """Analogue search over the ChEMBL 37 release file (2026-12-10)."""
+    q = real_itp.execute("SELECT * FROM analogue_queries").df()
+    if q.empty:
+        pytest.skip("run fetch-chembl-structures, analogues --run, build")
+    v = dict(real_itp.execute("""SELECT check_id, passed FROM validation_results
+                                 WHERE check_id LIKE 'analogues.%'""").fetchall())
+    assert v["analogues.checksums"] and v["analogues.self_match"]
+    q = q.set_index("compound_name")
+    # tautomer fix: metformin is fingerprinted with ChEMBL's own drawing and finds itself
+    assert q.loc["Metformin", "found_itself"] and q.loc["Metformin", "search_smiles_source"] == \
+        "chembl"
+    a = real_itp.execute("""SELECT * FROM compound_analogues WHERE query_name = 'Rapamycin'
+                            ORDER BY rank""").df()
+    assert a.iloc[0]["tanimoto"] == 1 and a.iloc[0]["drugage_status"] == "in_drugage"
+    # everolimus is a DrugAge compound -> never reported as a new candidate
+    ev = real_itp.execute("""SELECT inchikey FROM compound_identifiers ci JOIN drugage d
+                             USING (compound_key) WHERE d.compound_name = 'Everolimus'
+                             LIMIT 1""").fetchone()
+    if ev:
+        assert not (a["standard_inchi_key"].eq(ev[0])
+                    & a["drugage_status"].eq("not_in_drugage")).any()
+
+
+def test_phase6_bioactivity(real_itp):
+    m = real_itp.execute("SELECT * FROM compound_activity_molecules").df()
+    if m.empty:
+        pytest.skip("run fetch-bioactivity, build")
+    v = real_itp.execute("""SELECT check_id, passed FROM validation_results
+                            WHERE check_id LIKE 'bioactivity.%' OR check_id =
+                            'chembl_activity.checksums'""").fetchall()
+    assert all(p for _, p in v), v
+    r = m.set_index("compound_name")
+    assert r.loc["Rapamycin", "parent_chembl_id"] == "CHEMBL413"
+    # mapped through the reviewed structure, not DrugAge's CID (the 3',4' isomer CHEMBL222556)
+    assert r.loc["3,4'-Dihydroxyflavone", "parent_chembl_id"] != "CHEMBL222556"
+    assert r.loc["Doxycycline", "match_method"] == "review_same_compound"
+    t = real_itp.execute("""SELECT * FROM compound_target_activity
+                            WHERE compound_name = 'Rapamycin' AND target_name LIKE '%FKBP1A%'
+                            """).df()
+    assert len(t) and t["median_pchembl"].iloc[0] > 8  # sub-nanomolar FKBP12 binding
